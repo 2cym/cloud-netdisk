@@ -1,3 +1,5 @@
+// app/api/auth/[...nextauth]/route.ts
+export const dynamic = "force-dynamic"; // 关键修复：强制此路由为动态
 export const runtime = "nodejs";
 export const runtime = "nodejs";
 import { createAuth } from "@/lib/auth";
