@@ -27,8 +27,8 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci --legacy-peer-deps
-          # 强制安装兼容 Next.js 14 的 OpenNext 版本
-          npm install @opennextjs/cloudflare@3.1.4 @opennextjs/aws@3.1.4 --legacy-peer-deps
+          # 强制降级到真实存在且兼容 Next.js 14 的版本
+          npm install @opennextjs/cloudflare@1.6.0 --legacy-peer-deps
 
       - name: Typecheck
         run: npm run typecheck
