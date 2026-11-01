@@ -20,12 +20,13 @@ jobs:
         run: npm install --legacy-peer-deps
 
       # 关键：带上那个忽略版本警告的 flag
-      - name: Build
-        run: npx opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
+      - name: Build (OpenNext)
+        run: |
+          rm -rf .next
+          npx opennextjs-cloudflare build --dangerouslyUseUnsupportedNextVersion
         env:
           NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
-
       - name: Deploy
         run: npx wrangler deploy
         env:
