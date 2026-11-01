@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { and, eq, inArray } from "drizzle-orm";
@@ -6,7 +7,6 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { createStorage } from "@/lib/storage";
 
-export const runtime = "edge";
 
 async function resolveUser() {
   const { env } = await getCloudflareContext({ async: true });
