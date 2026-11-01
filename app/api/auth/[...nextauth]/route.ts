@@ -3,7 +3,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Env } from "@/lib/db";
 import type { NextRequest } from "next/server";
 
-export const runtime = "edge";
+// 删掉这一行：export const runtime = "edge";
 
 async function resolveEnv(): Promise<Env> {
   const { env } = await getCloudflareContext({ async: true });
