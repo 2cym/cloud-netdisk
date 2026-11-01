@@ -1,5 +1,5 @@
 // Edge/Workers 兼容：Web Crypto PBKDF2，禁用 node:crypto
-const ITER = 120_000;
+const ITER = 100_000;
 const SALT_BYTES = 16;
 const KEY_BITS = 256;
 
