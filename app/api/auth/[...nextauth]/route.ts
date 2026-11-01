@@ -1,3 +1,4 @@
+export const runtime = "nodejs";
 import { createAuth } from "@/lib/auth";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Env } from "@/lib/db";

@@ -6,7 +6,6 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { createStorage } from "@/lib/storage";
 
-export const runtime = "edge";
 
 export async function GET(
   _req: Request,

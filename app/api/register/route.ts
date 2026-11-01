@@ -5,7 +5,6 @@ import { getDb, type Env } from "@/lib/db";
 import { users } from "@/drizzle/schema";
 import { hashPassword } from "@/lib/crypto";
 
-export const runtime = "edge";
 
 // 邀请码常量
 const INVITE_CODE = "*&*Caoym@";

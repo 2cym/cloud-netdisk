@@ -5,7 +5,6 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 
-export const runtime = "edge";
 
 export async function GET() {
   const { env } = await getCloudflareContext({ async: true });
