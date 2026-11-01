@@ -1,0 +1,21 @@
+name = "cloudflare-netdisk"
+main = ".open-next/worker.js"
+compatibility_date = "2024-12-30"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "netdisk-db"
+database_id = "dce0eb87-8571-48c0-8ac4-4dda609d36e3"
+migrations_dir = "drizzle/migrations"
+
+# Backblaze B2 (S3 兼容) 配置 —— 通过 wrangler secret / vars 注入，不在代码中硬编码
+# B2_ENDPOINT            例如 https://s3.us-west-004.backblazeb2.com
+# B2_REGION              例如 us-west-004
+# B2_ACCESS_KEY_ID
+# B2_SECRET_ACCESS_KEY
+# B2_BUCKET_NAME

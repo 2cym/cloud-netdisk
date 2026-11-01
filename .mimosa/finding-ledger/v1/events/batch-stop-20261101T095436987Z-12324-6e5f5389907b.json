@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261101T095436987Z-12324-6e5f5389907b",
+  "runId": "20261101T095436987Z-12324-6e5f5389907b",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": null,
+  "diffHash": "433ae89184976d9fd998a5c4190c7aa23f78c14f20e6f020ff4edfdace194864",
+  "rulesVersion": "unavailable",
+  "sessionHash": "8cdfb7e56df2ac0cfe982493832a9fb76815714de2f31ec37a5ea9b24337972a",
+  "reportRef": ".mimosa/reports/task-review-sess_871e3b3b-6ab8-4bab-b166-018a106f18c3-20261101T095436987Z-12324-6e5f5389907b.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "components/UploadDropzone.tsx",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "app/api/register/route.ts",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "app/register/page.tsx",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-11-01T09:54:37.493Z"
+}

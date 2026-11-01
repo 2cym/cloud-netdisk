@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261101T100405460Z-19504-e6473b0626d4",
+  "runId": "20261101T100405460Z-19504-e6473b0626d4",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": null,
+  "diffHash": "1fea225c585af8cd5d27d0516a54fa66bb873a4a4136e148a2ee4cb4fad9fba7",
+  "rulesVersion": "unavailable",
+  "sessionHash": "8cdfb7e56df2ac0cfe982493832a9fb76815714de2f31ec37a5ea9b24337972a",
+  "reportRef": ".mimosa/reports/task-review-sess_871e3b3b-6ab8-4bab-b166-018a106f18c3-20261101T100405460Z-19504-e6473b0626d4.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "app/drive/page.tsx",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "components/FileCard.tsx",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "components/ui/Skeleton.tsx",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "app/api/usage/route.ts",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-11-01T10:04:06.051Z"
+}

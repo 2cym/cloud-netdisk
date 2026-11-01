@@ -1,0 +1,87 @@
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+} from "@aws-sdk/client-s3";
+import { FetchHttpHandler } from "@smithy/fetch-http-handler";
+import type { Env } from "@/lib/db";
+
+// Backblaze B2 S3 兼容端点：https://s3.<region>.backblazeb2.com
+export function storageKey(userId: string, fileId: string, name: string) {
+  const safe = name.replace(/[^\w.\-]+/g, "_");
+  return `users/${userId}/${fileId}/${safe}`;
+}
+
+export function createStorage(env: Env) {
+  const client = new S3Client({
+    region: env.B2_REGION,
+    endpoint: env.B2_ENDPOINT,
+    forcePathStyle: true,
+    // Worker 运行时没有 node:http，强制用 Web Fetch 传输层
+    requestHandler: new FetchHttpHandler(),
+    credentials: {
+      accessKeyId: env.B2_ACCESS_KEY_ID,
+      secretAccessKey: env.B2_SECRET_ACCESS_KEY,
+    },
+  });
+  const Bucket = env.B2_BUCKET_NAME;
+
+  return {
+    client,
+    bucket: Bucket,
+
+    // Web Streams 直接作为 Body 上传（FetchHttpHandler 走 duplex: half）
+    put(key: string, body: ReadableStream, contentType: string, size?: number) {
+      return client.send(
+        new PutObjectCommand({
+          Bucket,
+          Key: key,
+          Body: body as never,
+          ContentType: contentType,
+          ContentLength: size,
+        }),
+      );
+    },
+
+    async getStream(key: string) {
+      const res = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+      return {
+        body: res.Body as ReadableStream | undefined,
+        contentType: res.ContentType,
+        contentLength: res.ContentLength,
+        etag: res.ETag,
+      };
+    },
+
+    async head(key: string) {
+      try {
+        return await client.send(new HeadObjectCommand({ Bucket, Key: key }));
+      } catch {
+        return null;
+      }
+    },
+
+    remove(key: string) {
+      return client.send(new DeleteObjectCommand({ Bucket, Key: key }));
+    },
+
+    // 批量删除（B2 单次上限 1000，按 1000 分片）
+    async removeMany(keys: string[]) {
+      for (let i = 0; i < keys.length; i += 1000) {
+        const slice = keys.slice(i, i + 1000);
+        if (slice.length === 0) continue;
+        await client.send(
+          new DeleteObjectsCommand({
+            Bucket,
+            Delete: { Objects: slice.map((Key) => ({ Key })), Quiet: true },
+          }),
+        );
+      }
+    },
+  };
+}
+
+export type Storage = ReturnType<typeof createStorage>;
