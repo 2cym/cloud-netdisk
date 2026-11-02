@@ -1,7 +1,7 @@
 export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
@@ -43,7 +43,11 @@ export async function PUT(req: Request) {
               eq(files.parentId, parentId),
               eq(files.name, name),
             )
-          : and(eq(files.userId, userId), eq(files.name, name)),
+          : and(
+              eq(files.userId, userId),
+              isNull(files.parentId),
+              eq(files.name, name),
+            ),
       )
       .get();
     if (dup) {

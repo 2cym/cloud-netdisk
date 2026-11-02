@@ -41,12 +41,14 @@ async function collectSubtree(
   return { ids, r2Keys };
 }
 
-export async function DELETE(req: Request) {
+export async function DELETE(
+  req: Request,
+  { params }: { params: { id: string } },
+) {
   const { e, userId } = await resolveUser();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const url = new URL(req.url);
-  const id = url.searchParams.get("id");
+  const id = params.id;
   if (!id) return NextResponse.json({ error: "id_required" }, { status: 400 });
 
   const db = getDb(e);
