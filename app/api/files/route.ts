@@ -27,8 +27,16 @@ export async function GET(req: Request) {
     .from(files)
     .where(
       parentId
-        ? and(eq(files.userId, userId), eq(files.parentId, parentId))
-        : and(eq(files.userId, userId), isNull(files.parentId)),
+        ? and(
+            eq(files.userId, userId),
+            eq(files.parentId, parentId),
+            eq(files.isDeleted, false),
+          )
+        : and(
+            eq(files.userId, userId),
+            isNull(files.parentId),
+            eq(files.isDeleted, false),
+          ),
     )
     .all();
   return NextResponse.json({

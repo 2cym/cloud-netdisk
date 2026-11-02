@@ -55,3 +55,14 @@ export async function verifyPassword(password: string, stored: string) {
   for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ expected[i];
   return diff === 0;
 }
+
+// 分享解锁 cookie 的校验证明：sha256(token + 密码哈希 + 密钥)
+export async function sha256Hex(input: string) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(input),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}

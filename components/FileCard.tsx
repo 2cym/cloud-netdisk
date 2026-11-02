@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { FileText, FolderClosed, Trash2, Download } from "lucide-react";
+import { FileText, FolderClosed, Trash2, Download, Link2 } from "lucide-react";
 import { formatBytes, formatDate } from "@/lib/utils";
+import { ShareDialog } from "@/components/ShareDialog";
 import type { FileRowDTO } from "@/app/drive/page";
 
 export function FileCard({
@@ -16,9 +18,10 @@ export function FileCard({
 }) {
   const Icon = file.isFolder ? FolderClosed : FileText;
   const href = file.isFolder ? undefined : `/api/download/${file.id}`;
+  const [shareOpen, setShareOpen] = useState(false);
 
   return (
-    <div className="group grid grid-cols-[1fr_120px_140px_96px] px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60">
+    <div className="group grid grid-cols-[1fr_110px_130px_128px] px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60">
       <div
         className="flex items-center gap-3 min-w-0 cursor-pointer"
         onClick={onOpen}
@@ -41,6 +44,16 @@ export function FileCard({
       <span className="text-[12px] text-ink-400">{formatDate(file.updatedAt)}</span>
 
       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        {!file.isFolder && (
+          <motion.button
+            whileTap={{ scale: 0.98 }}
+            onClick={() => setShareOpen(true)}
+            className="size-7 grid place-items-center rounded-md text-ink-400 hover:text-ink-700 hover:bg-ink-100 transition"
+            aria-label="分享"
+          >
+            <Link2 className="size-3.5" strokeWidth={1.8} />
+          </motion.button>
+        )}
         {href && (
           <motion.a
             whileTap={{ scale: 0.98 }}
@@ -61,6 +74,10 @@ export function FileCard({
           <Trash2 className="size-3.5" strokeWidth={1.8} />
         </motion.button>
       </div>
+
+      {shareOpen && (
+        <ShareDialog fileId={file.id} onClose={() => setShareOpen(false)} />
+      )}
     </div>
   );
 }

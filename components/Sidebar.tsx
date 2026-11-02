@@ -2,24 +2,24 @@
 
 import { signOut, useSession } from "next-auth/react";
 import { motion } from "framer-motion";
+import { useRouter, usePathname } from "next/navigation";
 import {
-  FolderClosed,
-  Clock,
   HardDrive,
+  Trash2,
   LogOut,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
-  { key: "all", label: "全部文件", icon: HardDrive },
-  { key: "folders", label: "文件夹", icon: FolderClosed },
-  { key: "recent", label: "最近", icon: Clock },
+  { key: "drive", label: "全部文件", href: "/drive", icon: HardDrive },
+  { key: "trash", label: "回收站", href: "/drive/trash", icon: Trash2 },
 ] as const;
 
 export function Sidebar() {
   const { data, status } = useSession();
-  const [active, setActive] = useState<string>("all");
+  const router = useRouter();
+  const pathname = usePathname();
   const [used, setUsed] = useState<number | null>(null);
 
   useEffect(() => {
@@ -32,6 +32,11 @@ export function Sidebar() {
       .catch(() => setUsed(0));
   }, [status]);
 
+  function isActive(href: string) {
+    if (href === "/drive") return pathname === "/drive";
+    return pathname.startsWith(href);
+  }
+
   return (
     <aside className="h-full flex flex-col border-r border-hairline bg-white/70 backdrop-blur-md">
       <div className="h-[72px] px-5 flex items-center">
@@ -43,12 +48,12 @@ export function Sidebar() {
       <nav className="px-3 pt-2 flex-1">
         {ITEMS.map((it) => {
           const Icon = it.icon;
-          const on = active === it.key;
+          const on = isActive(it.href);
           return (
             <motion.button
               key={it.key}
               whileTap={{ scale: 0.98 }}
-              onClick={() => setActive(it.key)}
+              onClick={() => router.push(it.href)}
               className={cn(
                 "w-full h-9 px-3 mb-0.5 inline-flex items-center gap-2.5 rounded-md text-[13px] transition",
                 "text-ink-600 hover:bg-ink-50",

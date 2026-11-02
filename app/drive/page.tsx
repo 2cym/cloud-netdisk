@@ -89,7 +89,7 @@ export default function DrivePage() {
             <h2 className="mt-10 mb-3 text-[13px] font-medium text-ink-600">文件</h2>
 
             <div className="rounded-lg border border-hairline bg-white overflow-hidden">
-              <div className="grid grid-cols-[1fr_120px_140px_96px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+              <div className="grid grid-cols-[1fr_110px_130px_128px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>
                 <span>修改时间</span>

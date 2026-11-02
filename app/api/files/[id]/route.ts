@@ -57,21 +57,21 @@ export async function DELETE(req: Request) {
     .get();
   if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const { ids, r2Keys } = row.isFolder
+  // 软删除：自身 + 子树统一标记，保留 B2 实体便于恢复
+  const { ids } = row.isFolder
     ? await collectSubtree(db, userId, id)
-    : { ids: [id], r2Keys: row.r2Key ? [row.r2Key] : [] };
+    : { ids: [id] };
 
-  // D1 原子性：所有 DELETE 走 batch()
-  const statements = ids.map((fid) => db.delete(files).where(eq(files.id, fid)));
+  const now = new Date();
+  const statements = ids.map((fid) =>
+    db
+      .update(files)
+      .set({ isDeleted: true, deletedAt: now, updatedAt: now })
+      .where(and(eq(files.id, fid), eq(files.userId, userId))),
+  );
   if (statements.length) await db.batch(statements as never);
 
-  // R2 删除为幂等操作，失败不回滚 D1
-  if (r2Keys.length) {
-    const storage = createStorage(e);
-    await Promise.allSettled(r2Keys.map((k) => storage.remove(k)));
-  }
-
-  return NextResponse.json({ ok: true, deleted: ids.length });
+  return NextResponse.json({ ok: true, trashed: ids.length });
 }
 
 export async function PATCH(

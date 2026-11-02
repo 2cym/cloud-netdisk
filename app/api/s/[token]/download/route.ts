@@ -1,0 +1,71 @@
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { eq } from "drizzle-orm";
+import { getDb, type Env } from "@/lib/db";
+import { files, shares } from "@/drizzle/schema";
+import { createStorage } from "@/lib/storage";
+import { sha256Hex } from "@/lib/crypto";
+
+export const runtime = "nodejs";
+
+export async function GET(
+  req: Request,
+  { params }: { params: { token: string } },
+) {
+  const { env } = await getCloudflareContext({ async: true });
+  const e = env as unknown as Env;
+  const db = getDb(e);
+
+  const share = await db
+    .select()
+    .from(shares)
+    .where(eq(shares.token, params.token))
+    .get();
+  if (!share) {
+    return NextResponse.json({ error: "share_not_found" }, { status: 404 });
+  }
+  const file = await db
+    .select()
+    .from(files)
+    .where(eq(files.id, share.fileId))
+    .get();
+  if (!file || file.isDeleted) {
+    return NextResponse.json({ error: "file_unavailable" }, { status: 404 });
+  }
+  if (share.expiresAt && share.expiresAt.getTime() < Date.now()) {
+    return NextResponse.json({ error: "share_expired" }, { status: 410 });
+  }
+
+  // 有密码必须解锁
+  if (share.password) {
+    const proof = await sha256Hex(`${params.token}:${share.id}:${e.AUTH_SECRET}`);
+    const cookie = req.headers.get("cookie") ?? "";
+    if (!cookie.includes(`share_unlock=${proof}`)) {
+      return NextResponse.json({ error: "locked" }, { status: 401 });
+    }
+  }
+
+  if (!file.r2Key) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  const storage = createStorage(e);
+  const obj = await storage.getStream(file.r2Key);
+  if (!obj || !obj.body) {
+    return NextResponse.json({ error: "object_missing" }, { status: 404 });
+  }
+
+  const headers = new Headers();
+  headers.set("Content-Type", obj.contentType ?? file.mime ?? "application/octet-stream");
+  if (obj.contentLength) headers.set("Content-Length", String(obj.contentLength));
+  headers.set("Content-Disposition", contentDisposition(file.name));
+  headers.set("Cache-Control", "private, no-store");
+
+  return new Response(obj.body as ReadableStream, { headers });
+}
+
+function contentDisposition(name: string) {
+  const ascii = name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+  const encoded = encodeURIComponent(name);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
