@@ -1,0 +1,87 @@
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, eq } from "drizzle-orm";
+import { getDb, type Env } from "@/lib/db";
+import { files, uploadSessions } from "@/drizzle/schema";
+import { createAuth } from "@/lib/auth";
+import { createStorage } from "@/lib/storage";
+
+export const runtime = "nodejs";
+
+export async function POST(req: Request) {
+  try {
+    const { env } = await getCloudflareContext({ async: true });
+    const e = env as unknown as Env;
+    const { auth } = createAuth(e);
+    const session = await auth();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => null)) as {
+      key?: string;
+      uploadId?: string;
+      parts?: { PartNumber: number; ETag: string }[];
+      filename?: string;
+      mime?: string;
+      size?: number;
+      parentId?: string | null;
+    } | null;
+
+    if (!body?.key || !body?.uploadId || !Array.isArray(body.parts) || body.parts.length === 0 || !body.filename) {
+      return NextResponse.json({ error: "missing_params" }, { status: 400 });
+    }
+
+    const userId = session.user.id;
+    const db = getDb(e);
+
+    // 校验会话归属
+    const sess = await db
+      .select()
+      .from(uploadSessions)
+      .where(
+        and(
+          eq(uploadSessions.uploadId, body.uploadId),
+          eq(uploadSessions.userId, userId),
+        ),
+      )
+      .get();
+    if (!sess) {
+      return NextResponse.json({ error: "upload_session_not_found" }, { status: 404 });
+    }
+    if (sess.key !== body.key) {
+      return NextResponse.json({ error: "key_mismatch" }, { status: 403 });
+    }
+
+    const storage = createStorage(e);
+    await storage.completeMultipartUpload(body.key, body.uploadId, body.parts);
+
+    // 合并成功，写 files 表
+    const now = new Date();
+    await db.insert(files).values({
+      id: sess.id,
+      userId,
+      parentId: body.parentId ?? null,
+      name: body.filename,
+      isFolder: false,
+      size: Number(body.size ?? 0),
+      mime: body.mime ?? "application/octet-stream",
+      r2Key: body.key,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 删除会话记录
+    await db
+      .delete(uploadSessions)
+      .where(eq(uploadSessions.uploadId, body.uploadId));
+
+    return NextResponse.json({ ok: true, id: sess.id }, { status: 201 });
+  } catch (err: any) {
+    console.error("Multipart complete error:", err);
+    return NextResponse.json(
+      { error: err?.message || "complete_failed" },
+      { status: 500 },
+    );
+  }
+}

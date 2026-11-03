@@ -96,3 +96,27 @@ export const shares = sqliteTable(
 export type FileRow = typeof files.$inferSelect;
 export type NewFileRow = typeof files.$inferInsert;
 export type ShareRow = typeof shares.$inferSelect;
+
+// 分片上传会话记录
+export const uploadSessions = sqliteTable(
+  "upload_sessions",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    uploadId: text("upload_id").notNull(),
+    status: text("status").notNull().default("uploading"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => ({
+    userIdx: index("idx_upload_sessions_user").on(t.userId),
+  }),
+);
+
+export type UploadSessionRow = typeof uploadSessions.$inferSelect;

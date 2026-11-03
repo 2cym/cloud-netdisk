@@ -15,6 +15,13 @@
       "when": 1793615893379,
       "tag": "0001_quick_beast",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1793630624370,
+      "tag": "0002_familiar_solo",
+      "breakpoints": true
     }
   ]
 }

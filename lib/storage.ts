@@ -44,6 +44,61 @@ export function createStorage(env: any = {}) {
       return res;
     },
 
+    // 分片上传：初始化，POST ?uploads，返回 UploadId
+    async createMultipartUpload(key: string, contentType: string) {
+      const url = `${bucketUrl}/${key}?uploads`;
+      const res = await aws.fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+      });
+      if (!res.ok) throw new Error(`初始化分片失败: ${res.status} ${await res.text()}`);
+      const xml = await res.text();
+      const m = xml.match(/<UploadId>([^<]+)<\/UploadId>/);
+      if (!m) throw new Error("初始化分片失败: 响应缺少 UploadId");
+      return m[1];
+    },
+
+    // 分片上传：上传单块，必须转发 Content-Length，返回 ETag
+    async uploadPart(key: string, uploadId: string, partNumber: number, body: ReadableStream, size?: number) {
+      const url = `${bucketUrl}/${key}?partNumber=${partNumber}&uploadId=${encodeURIComponent(uploadId)}`;
+      const headers: Record<string, string> = {};
+      if (size) headers["Content-Length"] = size.toString();
+      const res = await aws.fetch(url, {
+        method: "PUT",
+        headers,
+        body,
+        // @ts-ignore
+        duplex: "half",
+      });
+      if (!res.ok) throw new Error(`上传分片失败: ${res.status} ${await res.text()}`);
+      const etag = res.headers.get("etag") || "";
+      return { etag: etag.replace(/"/g, "") };
+    },
+
+    // 分片上传：合并，POST ?uploadId=xxx，body 为 S3 CompleteMultipartUpload XML
+    async completeMultipartUpload(key: string, uploadId: string, parts: { PartNumber: number; ETag: string }[]) {
+      const url = `${bucketUrl}/${key}?uploadId=${encodeURIComponent(uploadId)}`;
+      const xmlParts = parts
+        .map((p) => `<Part><PartNumber>${p.PartNumber}</PartNumber><ETag>${p.ETag}</ETag></Part>`)
+        .join("");
+      const xml = `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUpload>${xmlParts}</CompleteMultipartUpload>`;
+      const res = await aws.fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/xml" },
+        body: xml,
+      });
+      if (!res.ok) throw new Error(`合并分片失败: ${res.status} ${await res.text()}`);
+      return res;
+    },
+
+    // 分片上传：中止（取消时清理）
+    async abortMultipartUpload(key: string, uploadId: string) {
+      const url = `${bucketUrl}/${key}?uploadId=${encodeURIComponent(uploadId)}`;
+      const res = await aws.fetch(url, { method: "DELETE" });
+      if (!res.ok) throw new Error(`中止分片失败: ${res.status}`);
+      return res;
+    },
+
     async getStream(key: string) {
       const url = `${bucketUrl}/${key}`;
       const res = await aws.fetch(url, { method: "GET" });

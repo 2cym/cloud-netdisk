@@ -2,14 +2,21 @@
 
 import { useCallback, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { UploadCloud } from "lucide-react";
+import { UploadCloud, X } from "lucide-react";
+
+const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
+const SMALL_FILE_LIMIT = 10 * 1024 * 1024; // 10MB 以下走单文件
+const MAX_CONCURRENCY = 3;
+const MAX_RETRY = 3;
 
 type Job = {
   id: string;
   name: string;
   loaded: number;
   total: number;
-  status: "pending" | "done" | "error";
+  status: "pending" | "done" | "error" | "cancelled";
+  mode: "single" | "multipart";
+  error?: string;
 };
 
 export function UploadDropzone({
@@ -23,55 +30,202 @@ export function UploadDropzone({
   const [jobs, setJobs] = useState<Job[]>([]);
   const depth = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  // 取消标志：jobId -> boolean
+  const cancelRef = useRef<Map<string, boolean>>(new Map());
+  // 进行中的 XHR 实例：jobId -> XMLHttpRequest（用于真正中断 single 模式请求）
+  const xhrRef = useRef<Map<string, XMLHttpRequest>>(new Map());
 
   const update = useCallback((id: string, patch: Partial<Job>) => {
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...patch } : j)));
   }, []);
 
-  const uploadOne = useCallback(
-    (file: File) =>
-      new Promise<void>((resolve) => {
-        const id = `${file.name}-${file.size}-${crypto.randomUUID()}`;
-        setJobs((prev) => [
-          ...prev,
-          { id, name: file.name, loaded: 0, total: file.size, status: "pending" },
-        ]);
+  // ---------- 单文件上传（<10MB，XHR 有进度） ----------
+  function uploadSingle(id: string, file: File): Promise<void> {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhrRef.current.set(id, xhr);
+      const q = new URLSearchParams({ name: file.name });
+      if (parentId) q.set("parentId", parentId);
+      xhr.open("PUT", `/api/upload?${q.toString()}`);
+      xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
 
-        const xhr = new XMLHttpRequest();
-        const q = new URLSearchParams({ name: file.name });
-        if (parentId) q.set("parentId", parentId);
-        xhr.open("PUT", `/api/upload?${q.toString()}`);
-        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && !cancelRef.current.get(id)) {
+          update(id, { loaded: ev.loaded });
+        }
+      };
+      xhr.onload = () => {
+        xhrRef.current.delete(id);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          update(id, { status: "done", loaded: file.size });
+        } else if (cancelRef.current.get(id)) {
+          update(id, { status: "cancelled" });
+        } else {
+          let msg = "上传失败";
+          try {
+            const d = JSON.parse(xhr.responseText);
+            if (d?.error) msg = d.error;
+          } catch {}
+          update(id, { status: "error", error: msg });
+        }
+        resolve();
+      };
+      xhr.onerror = () => {
+        xhrRef.current.delete(id);
+        if (cancelRef.current.get(id)) update(id, { status: "cancelled" });
+        else update(id, { status: "error", error: "网络错误" });
+        resolve();
+      };
+      xhr.onabort = () => {
+        xhrRef.current.delete(id);
+        update(id, { status: "cancelled" });
+        resolve();
+      };
+      xhr.send(file);
+    });
+  }
 
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable) {
-            update(id, { loaded: ev.loaded });
+  // ---------- 分片上传（>=10MB，并发3） ----------
+  async function uploadMultipart(id: string, file: File): Promise<void> {
+    try {
+      // 1. init
+      const initRes = await fetch("/api/upload/init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          mime: file.type || "application/octet-stream",
+          size: file.size,
+          parentId,
+        }),
+      });
+      if (!initRes.ok) throw new Error("初始化分片失败");
+      const { uploadId, key } = (await initRes.json()) as { uploadId: string; key: string };
+
+      const totalParts = Math.ceil(file.size / CHUNK_SIZE);
+      const etags: { PartNumber: number; ETag: string }[] = new Array(totalParts);
+      let completed = 0;
+      let aborted = false;
+
+      async function uploadOnePart(partNumber: number, blob: Blob) {
+        if (aborted || cancelRef.current.get(id)) return;
+        for (let attempt = 1; attempt <= MAX_RETRY; attempt++) {
+          try {
+            if (cancelRef.current.get(id)) {
+              aborted = true;
+              return;
+            }
+            const q = new URLSearchParams({ key, uploadId, partNumber: String(partNumber) });
+            const res = await fetch(`/api/upload/part?${q.toString()}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: blob,
+            });
+            if (!res.ok) throw new Error(`分片 ${partNumber} 失败(${res.status})`);
+            const data = (await res.json()) as { etag: string };
+            etags[partNumber - 1] = { PartNumber: partNumber, ETag: data.etag };
+            completed += 1;
+            update(id, { loaded: completed * CHUNK_SIZE });
+            return;
+          } catch (e) {
+            if (cancelRef.current.get(id)) {
+              aborted = true;
+              return;
+            }
+            if (attempt === MAX_RETRY) throw e;
           }
-        };
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            update(id, { status: "done", loaded: file.size });
-            resolve();
-          } else {
-            update(id, { status: "error" });
-            resolve();
-          }
-        };
-        xhr.onerror = () => {
-          update(id, { status: "error" });
-          resolve();
-        };
-        xhr.send(file);
-      }),
-    [parentId, update],
-  );
+        }
+      }
+
+      // 并发控制：最多 MAX_CONCURRENCY 个同时跑
+      let index = 0;
+      const workers = Array.from({ length: Math.min(MAX_CONCURRENCY, totalParts) }, async () => {
+        while (index < totalParts && !aborted && !cancelRef.current.get(id)) {
+          const cur = index;
+          index += 1;
+          const start = cur * CHUNK_SIZE;
+          const end = Math.min(start + CHUNK_SIZE, file.size);
+          await uploadOnePart(cur + 1, file.slice(start, end));
+        }
+      });
+      await Promise.all(workers);
+
+      if (cancelRef.current.get(id) || aborted) {
+        update(id, { status: "cancelled" });
+        // 尽力清理云端碎片
+        try {
+          await fetch("/api/upload/abort", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key, uploadId }),
+          });
+        } catch {}
+        return;
+      }
+
+      // 校验所有分片都传完了
+      for (let i = 0; i < totalParts; i++) {
+        if (!etags[i]) throw new Error("存在未完成的分片");
+      }
+
+      // 2. complete
+      const compRes = await fetch("/api/upload/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key,
+          uploadId,
+          parts: etags.sort((a, b) => a.PartNumber - b.PartNumber),
+          filename: file.name,
+          mime: file.type || "application/octet-stream",
+          size: file.size,
+          parentId,
+        }),
+      });
+      if (!compRes.ok) throw new Error("合并分片失败");
+      update(id, { status: "done", loaded: file.size });
+    } catch (err: any) {
+      if (cancelRef.current.get(id)) {
+        update(id, { status: "cancelled" });
+      } else {
+        update(id, { status: "error", error: err?.message || "上传失败" });
+      }
+    }
+  }
+
+  const uploadOne = (file: File) => {
+      const id = `${file.name}-${file.size}-${crypto.randomUUID()}`;
+      const mode: Job["mode"] = file.size >= SMALL_FILE_LIMIT ? "multipart" : "single";
+      cancelRef.current.set(id, false);
+      setJobs((prev) => [
+        ...prev,
+        { id, name: file.name, loaded: 0, total: file.size, status: "pending", mode },
+      ]);
+
+      if (mode === "single") {
+        return uploadSingle(id, file);
+      }
+      return uploadMultipart(id, file);
+    };
 
   async function handleFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
     const arr = Array.from(list);
     await Promise.all(arr.map((f) => uploadOne(f)));
     onUploaded();
-    setTimeout(() => setJobs([]), 1200);
+    setTimeout(() => {
+      setJobs((prev) => prev.filter((j) => j.status === "error" || j.status === "cancelled" || j.status === "done"));
+      setTimeout(() => setJobs([]), 600);
+    }, 400);
+  }
+
+  function cancel(id: string) {
+    cancelRef.current.set(id, true);
+    // single 模式：真正中断 XHR 请求
+    const xhr = xhrRef.current.get(id);
+    if (xhr) {
+      try { xhr.abort(); } catch {}
+    }
   }
 
   return (
@@ -83,7 +237,7 @@ export function UploadDropzone({
       >
         <UploadCloud className="size-5 text-ink-400" strokeWidth={1.8} />
         <span className="text-[13px] text-ink-600">点击上传或拖拽文件到此处</span>
-        <span className="text-[11px] text-ink-400">单文件流式写入 B2</span>
+        <span className="text-[11px] text-ink-400">大文件自动分片，流式写入 B2</span>
       </motion.button>
 
       <input
@@ -143,7 +297,7 @@ export function UploadDropzone({
       {jobs.length > 0 && (
         <div className="mt-4 space-y-2">
           {jobs.map((j) => (
-            <UploadProgress key={j.id} job={j} />
+            <UploadProgress key={j.id} job={j} onCancel={() => cancel(j.id)} />
           ))}
         </div>
       )}
@@ -151,14 +305,39 @@ export function UploadDropzone({
   );
 }
 
-function UploadProgress({ job }: { job: Job }) {
-  const pct = job.total > 0 ? Math.min(100, (job.loaded / job.total) * 100) : 0;
+function UploadProgress({
+  job,
+  onCancel,
+}: {
+  job: Job;
+  onCancel: () => void;
+}) {
+  const pct =
+    job.total > 0 ? Math.min(100, Math.round((job.loaded / job.total) * 100)) : 0;
+
   return (
     <div className="px-1">
       <div className="flex items-center justify-between text-[11px] text-ink-400 mb-1">
-        <span className="truncate max-w-[60%]">{job.name}</span>
-        <span>
-          {job.status === "error" ? "失败" : job.status === "done" ? "完成" : `${Math.round(pct)}%`}
+        <span className="truncate max-w-[55%]">{job.name}</span>
+        <span className="inline-flex items-center gap-2">
+          {job.status === "pending" && (
+            <button
+              onClick={onCancel}
+              className="inline-flex items-center gap-0.5 text-ink-400 hover:text-ink-700"
+              aria-label="取消"
+            >
+              <X className="size-3" strokeWidth={1.8} /> 取消
+            </button>
+          )}
+          <span>
+            {job.status === "error"
+              ? job.error || "失败"
+              : job.status === "done"
+                ? "完成"
+                : job.status === "cancelled"
+                  ? "已取消"
+                  : `${pct}%`}
+          </span>
         </span>
       </div>
       <div className="h-1 rounded-full bg-ink-100 overflow-hidden">
