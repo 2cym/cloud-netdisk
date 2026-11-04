@@ -40,6 +40,10 @@ export function createAuth(env: Env) {
           if (!row || !row.passwordHash) return null;
           const ok = await verifyPassword(password, row.passwordHash);
           if (!ok) return null;
+          // 封禁用户禁止登录
+          if (row.isBanned) {
+            throw new Error("账号已被封禁");
+          }
           return { id: row.id, email: row.email, name: row.name ?? undefined };
         },
       }),

@@ -13,6 +13,8 @@ export const users = sqliteTable("users", {
   passwordHash: text("password_hash"),
   // 角色：user / admin，默认 user
   role: text("role").notNull().default("user"),
+  // 是否被封禁：true 则禁止登录
+  isBanned: integer("is_banned", { mode: "boolean" }).notNull().default(false),
 });
 
 export const accounts = sqliteTable("accounts", {
