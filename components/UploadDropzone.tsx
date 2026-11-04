@@ -115,7 +115,8 @@ export function UploadDropzone({
               aborted = true;
               return;
             }
-            const q = new URLSearchParams({ key, uploadId, partNumber: String(partNumber) });
+            // size 显式放 query，规避 Workers 边缘不转发 Content-Length 导致 B2 报 411
+            const q = new URLSearchParams({ key, uploadId, partNumber: String(partNumber), size: String(blob.size) });
             const res = await fetch(`/api/upload/part?${q.toString()}`, {
               method: "PUT",
               headers: { "Content-Type": "application/octet-stream" },

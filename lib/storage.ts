@@ -58,12 +58,13 @@ export function createStorage(env: any = {}) {
       return m[1];
     },
 
-    // 分片上传：上传单块，必须转发 Content-Length，返回 ETag
-    async uploadPart(key: string, uploadId: string, partNumber: number, body: ReadableStream, size?: number) {
+    // 分片上传：上传单块，必须显式携带 Content-Length，返回 ETag
+    async uploadPart(key: string, uploadId: string, partNumber: number, body: ReadableStream, size: number) {
       const url = `${bucketUrl}/${key}?partNumber=${partNumber}&uploadId=${encodeURIComponent(uploadId)}`;
-      const headers: Record<string, string> = {};
-      // B2 流式 PUT 必须携带 Content-Length，缺失直接拒绝（411/500）
-      if (size) headers["Content-Length"] = size.toString();
+      // B2 流式 PUT 必须显式携带 Content-Length，缺失直接拒绝（411 MissingContentLength）
+      const headers: Record<string, string> = {
+        "Content-Length": String(size),
+      };
       const res = await aws.fetch(url, {
         method: "PUT",
         headers,
