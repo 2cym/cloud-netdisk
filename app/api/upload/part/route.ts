@@ -19,7 +19,8 @@ export async function PUT(req: Request) {
     }
 
     const url = new URL(req.url);
-    const key = url.searchParams.get("key") || "";
+    // key 在 URL query 里会被编码（%2F = /），发给 B2 前必须完整解码，否则路径对不上
+    const key = decodeURIComponent(url.searchParams.get("key") || "");
     const uploadId = url.searchParams.get("uploadId") || "";
     const partNumber = Number(url.searchParams.get("partNumber") || "0");
 
@@ -51,7 +52,8 @@ export async function PUT(req: Request) {
 
     const contentLength = req.headers.get("content-length");
     const storage = createStorage(e);
-    // 直接透传 ReadableStream，绝不读进内存（避免 1102）
+    // 直接透传 ReadableStream，绝不读进内存（避免 1102）。
+    // Content-Length 必须转发给 B2：分片大小来自请求头，缺失会被 B2 拒（411/500）。
     const { etag } = await storage.uploadPart(
       key,
       uploadId,
@@ -62,7 +64,9 @@ export async function PUT(req: Request) {
 
     return NextResponse.json({ etag }, { status: 200 });
   } catch (err: any) {
+    // 打印完整底层报错，便于在 CF 实时日志排查
     console.error("Multipart part error:", err);
+    console.error("Multipart part detail:", err?.stack || err);
     return NextResponse.json(
       { error: err?.message || "part_failed" },
       { status: 500 },

@@ -62,6 +62,7 @@ export function createStorage(env: any = {}) {
     async uploadPart(key: string, uploadId: string, partNumber: number, body: ReadableStream, size?: number) {
       const url = `${bucketUrl}/${key}?partNumber=${partNumber}&uploadId=${encodeURIComponent(uploadId)}`;
       const headers: Record<string, string> = {};
+      // B2 流式 PUT 必须携带 Content-Length，缺失直接拒绝（411/500）
       if (size) headers["Content-Length"] = size.toString();
       const res = await aws.fetch(url, {
         method: "PUT",
@@ -70,7 +71,12 @@ export function createStorage(env: any = {}) {
         // @ts-ignore
         duplex: "half",
       });
-      if (!res.ok) throw new Error(`上传分片失败: ${res.status} ${await res.text()}`);
+      if (!res.ok) {
+        // 输出完整响应体，便于 CF 日志定位 B2 具体报错（如 411 MissingContentLength）
+        const text = await res.text();
+        console.error(`Multipart part B2 error: ${res.status} ${res.statusText} | url=${url} | body=${text}`);
+        throw new Error(`上传分片失败: ${res.status} ${text}`);
+      }
       const etag = res.headers.get("etag") || "";
       return { etag: etag.replace(/"/g, "") };
     },

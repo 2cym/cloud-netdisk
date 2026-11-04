@@ -6,7 +6,7 @@ import { UploadCloud, X } from "lucide-react";
 
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const SMALL_FILE_LIMIT = 10 * 1024 * 1024; // 10MB 以下走单文件
-const MAX_CONCURRENCY = 3;
+const MAX_CONCURRENCY = 1; // 排错临时置 1，单线程稳定后再改回 3
 const MAX_RETRY = 3;
 
 type Job = {
