@@ -40,6 +40,7 @@ export async function GET() {
       fileId: shares.fileId,
       fileName: files.name,
       fileSize: files.size,
+      downloadCount: shares.downloadCount,
     })
     .from(shares)
     .innerJoin(files, eq(shares.fileId, files.id))
@@ -57,6 +58,7 @@ export async function GET() {
       fileId: r.fileId,
       fileName: r.fileName,
       fileSize: r.fileSize,
+      downloadCount: r.downloadCount ?? 0,
     })),
   });
 }

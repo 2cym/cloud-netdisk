@@ -60,6 +60,7 @@ export default function DrivePage() {
     setBusy(false);
     if (parentId) void load(parentId);
     else void load(null);
+    refreshStats();
   }
 
   async function remove(id: string) {
@@ -67,10 +68,17 @@ export default function DrivePage() {
     await fetch(`/api/files/${id}`, { method: "DELETE" });
     setBusy(false);
     void load(parentId);
+    refreshStats();
   }
 
   function onUploaded() {
     void load(parentId);
+    refreshStats();
+  }
+
+  function refreshStats() {
+    // 通知侧边栏重新拉取 /api/stats，让"已用空间"立即更新
+    window.dispatchEvent(new Event("stats:refresh"));
   }
 
   return (

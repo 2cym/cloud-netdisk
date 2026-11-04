@@ -49,6 +49,14 @@ export async function GET(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
+  // 计数：每次成功下载分享 +1
+  await db
+    .update(shares)
+    .set({ downloadCount: (share.downloadCount ?? 0) + 1 })
+    .where(eq(shares.id, share.id))
+    .run()
+    .catch(() => {});
+
   const storage = createStorage(e);
   const obj = await storage.getStream(file.r2Key);
   if (!obj || !obj.body) {

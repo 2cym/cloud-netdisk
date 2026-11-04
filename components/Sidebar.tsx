@@ -7,12 +7,14 @@ import {
   HardDrive,
   Trash2,
   LogOut,
+  Share2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
   { key: "drive", label: "全部文件", href: "/drive", icon: HardDrive },
+  { key: "shares", label: "我的分享", href: "/drive/shares", icon: Share2 },
   { key: "trash", label: "回收站", href: "/drive/trash", icon: Trash2 },
 ] as const;
 
@@ -22,7 +24,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const [used, setUsed] = useState<number | null>(null);
 
-  useEffect(() => {
+  const loadStats = useCallback(() => {
     if (status !== "authenticated") return;
     fetch("/api/stats", { cache: "no-store" })
       .then((r) =>
@@ -31,6 +33,13 @@ export function Sidebar() {
       .then((d) => setUsed(d?.usedBytes ?? 0))
       .catch(() => setUsed(0));
   }, [status]);
+
+  useEffect(() => {
+    loadStats();
+    // 上传/删除/移动后，其他组件 dispatch 该事件触发刷新，左下角立即更新
+    window.addEventListener("stats:refresh", loadStats);
+    return () => window.removeEventListener("stats:refresh", loadStats);
+  }, [loadStats]);
 
   function isActive(href: string) {
     if (href === "/drive") return pathname === "/drive";

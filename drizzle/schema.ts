@@ -11,6 +11,8 @@ export const users = sqliteTable("users", {
   emailVerified: text("email_verified"),
   image: text("image"),
   passwordHash: text("password_hash"),
+  // 角色：user / admin，默认 user
+  role: text("role").notNull().default("user"),
 });
 
 export const accounts = sqliteTable("accounts", {
@@ -84,6 +86,8 @@ export const shares = sqliteTable(
     token: text("token").notNull().unique(),
     password: text("password"),
     expiresAt: integer("expires_at", { mode: "timestamp" }),
+    // 分享被下载的次数
+    downloadCount: integer("download_count").notNull().default(0),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .$defaultFn(() => new Date()),

@@ -1,7 +1,7 @@
 export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { eq, sum } from "drizzle-orm";
+import { eq, sum, and } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
@@ -21,7 +21,13 @@ export async function GET() {
   const row = await db
     .select({ total: sum(files.size) })
     .from(files)
-    .where(eq(files.userId, session.user.id))
+    .where(
+      and(
+        eq(files.userId, session.user.id),
+        // 只统计未删除的文件，回收站里的不计入已用空间
+        eq(files.isDeleted, false),
+      ),
+    )
     .get();
 
   const totalBytes = Number(row?.total ?? 0);
