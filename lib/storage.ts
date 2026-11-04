@@ -58,19 +58,18 @@ export function createStorage(env: any = {}) {
       return m[1];
     },
 
-    // 分片上传：上传单块，必须显式携带 Content-Length，返回 ETag
-    async uploadPart(key: string, uploadId: string, partNumber: number, body: ReadableStream, size: number) {
+    // 分片上传：上传单块，body 为已读进内存的 ArrayBuffer，必须显式携带 Content-Length，返回 ETag
+    async uploadPart(key: string, uploadId: string, partNumber: number, buffer: ArrayBuffer, size: number) {
       const url = `${bucketUrl}/${key}?partNumber=${partNumber}&uploadId=${encodeURIComponent(uploadId)}`;
       // B2 流式 PUT 必须显式携带 Content-Length，缺失直接拒绝（411 MissingContentLength）
       const headers: Record<string, string> = {
         "Content-Length": String(size),
+        "Content-Type": "application/octet-stream",
       };
       const res = await aws.fetch(url, {
         method: "PUT",
         headers,
-        body,
-        // @ts-ignore
-        duplex: "half",
+        body: buffer,
       });
       if (!res.ok) {
         // 输出完整响应体，便于 CF 日志定位 B2 具体报错（如 411 MissingContentLength）

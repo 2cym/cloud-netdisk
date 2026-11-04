@@ -50,28 +50,16 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "key_mismatch" }, { status: 403 });
     }
 
-    const contentLength = req.headers.get("content-length");
-    // Workers 边缘转发流式请求时常不带 Content-Length，优先用请求头，拿不到就回退到 query 的 size
-    const sizeParam = Number(url.searchParams.get("size") || "0");
-    const partSize =
-      contentLength && Number(contentLength) > 0
-        ? Number(contentLength)
-        : sizeParam > 0
-          ? sizeParam
-          : undefined;
-    if (!partSize) {
-      return NextResponse.json({ error: "missing_content_length" }, { status: 411 });
-    }
-
     const storage = createStorage(e);
-    // 直接透传 ReadableStream，绝不读进内存（避免 1102）。
-    // Content-Length 必须转发给 B2：分片大小缺失会被 B2 拒（411 MissingContentLength）。
+    // Workers 的 fetch 发流式 body 会被强制 chunked 且不收 Content-Length → B2 报 411。
+    // 分片仅 5MB，读进内存（ArrayBuffer）后显式带 Content-Length 才能破局。
+    const buffer = await req.arrayBuffer();
     const { etag } = await storage.uploadPart(
       key,
       uploadId,
       partNumber,
-      req.body as ReadableStream,
-      partSize,
+      buffer,
+      buffer.byteLength,
     );
 
     return NextResponse.json({ etag }, { status: 200 });
