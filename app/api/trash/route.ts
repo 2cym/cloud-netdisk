@@ -4,7 +4,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 
 export const runtime = "nodejs";
 
@@ -55,7 +55,6 @@ export async function DELETE() {
   }
 
   const ids = rows.map((r) => r.id);
-  const keys = rows.map((r) => r.r2Key).filter((k): k is string => Boolean(k));
 
   const statements = [];
   for (let i = 0; i < ids.length; i += 50) {
@@ -68,9 +67,21 @@ export async function DELETE() {
   }
   await db.batch(statements as never);
 
-  if (keys.length) {
-    const storage = createStorage(e);
-    await Promise.allSettled(keys.map((k) => storage.remove(k)));
+  if (rows.some((r) => r.r2Key)) {
+    // 按节点分组物理删除：不同节点用各自的 storage 客户端
+    const byNode = new Map<string | null, string[]>();
+    for (const r of rows) {
+      if (!r.r2Key) continue;
+      const list = byNode.get(r.nodeId ?? null) ?? [];
+      list.push(r.r2Key);
+      byNode.set(r.nodeId ?? null, list);
+    }
+    await Promise.allSettled(
+      [...byNode.entries()].map(async ([nodeId, ks]) => {
+        const storage = await getStorageForNode(db, e, nodeId);
+        await Promise.allSettled(ks.map((k) => storage.remove(k)));
+      }),
+    );
   }
 
   return NextResponse.json({ ok: true, purged: ids.length });

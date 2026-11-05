@@ -58,6 +58,7 @@ export const files = sqliteTable(
     size: integer("size").notNull().default(0),
     mime: text("mime"),
     r2Key: text("r2_key"),
+    nodeId: text("node_id"),
     isDeleted: integer("is_deleted", { mode: "boolean" }).notNull().default(false),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })
@@ -115,6 +116,7 @@ export const uploadSessions = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     uploadId: text("upload_id").notNull(),
+    nodeId: text("node_id"),
     status: text("status").notNull().default("uploading"),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
@@ -126,3 +128,26 @@ export const uploadSessions = sqliteTable(
 );
 
 export type UploadSessionRow = typeof uploadSessions.$inferSelect;
+
+// 存储节点
+export const storageNodes = sqliteTable(
+  "storage_nodes",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    name: text("name").notNull(),
+    endpoint: text("endpoint").notNull(),
+    region: text("region").notNull().default("us-west-004"),
+    accessKey: text("access_key").notNull(),
+    secretKey: text("secret_key").notNull(),
+    bucketName: text("bucket_name").notNull(),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => ({
+    activeIdx: index("idx_storage_nodes_active").on(t.isActive),
+  }),
+);
+
+export type StorageNodeRow = typeof storageNodes.$inferSelect;
+export type NewStorageNodeRow = typeof storageNodes.$inferInsert;

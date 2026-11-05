@@ -1,38 +1,64 @@
 import { AwsClient } from "aws4fetch";
 
+export type StorageNodeLike = {
+  endpoint: string;
+  region: string;
+  accessKey: string;
+  secretKey: string;
+  bucketName: string;
+};
+
 export function storageKey(userId: string, fileId: string, name: string) {
   const safe = name.replace(/[^\w.\-]+/g, "_");
   return `users/${userId}/${fileId}/${safe}`;
 }
 
-export function createStorage(env: any = {}) {
-  const b2Endpoint = (env?.B2_ENDPOINT || process.env.B2_ENDPOINT || "").replace(/\/+$/, "");
-  const b2Region = env?.B2_REGION || process.env.B2_REGION || "us-west-004";
-  const b2AccessKey = env?.B2_ACCESS_KEY_ID || process.env.B2_ACCESS_KEY_ID || "";
-  const b2SecretKey = env?.B2_SECRET_ACCESS_KEY || process.env.B2_SECRET_ACCESS_KEY || "";
-  const b2BucketName = env?.B2_BUCKET_NAME || process.env.B2_BUCKET_NAME || "";
+/**
+ * 创建 S3 存储客户端。
+ * 优先使用 node（多节点），未传 node 时回退到 env / process.env 里的 B2 变量（老数据/单节点兜底）。
+ */
+export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
+  let endpoint = "";
+  let region = "us-west-004";
+  let accessKey = "";
+  let secretKey = "";
+  let bucketName = "";
 
-  if (!b2Endpoint || !b2AccessKey) {
-    throw new Error("B2 环境变量缺失！");
+  if (node) {
+    endpoint = node.endpoint.replace(/\/+$/, "");
+    region = node.region || "us-west-004";
+    accessKey = node.accessKey;
+    secretKey = node.secretKey;
+    bucketName = node.bucketName;
+  } else {
+    endpoint = (env?.B2_ENDPOINT || process.env.B2_ENDPOINT || "").replace(/\/+$/, "");
+    region = env?.B2_REGION || process.env.B2_REGION || "us-west-004";
+    accessKey = env?.B2_ACCESS_KEY_ID || process.env.B2_ACCESS_KEY_ID || "";
+    secretKey = env?.B2_SECRET_ACCESS_KEY || process.env.B2_SECRET_ACCESS_KEY || "";
+    bucketName = env?.B2_BUCKET_NAME || process.env.B2_BUCKET_NAME || "";
+  }
+
+  if (!endpoint || !accessKey) {
+    throw new Error("存储节点配置缺失！");
   }
 
   const aws = new AwsClient({
-    accessKeyId: b2AccessKey,
-    secretAccessKey: b2SecretKey,
-    region: b2Region,
+    accessKeyId: accessKey,
+    secretAccessKey: secretKey,
+    region,
     service: "s3",
   });
 
-  const bucketUrl = `${b2Endpoint}/${b2BucketName}`;
+  const bucketUrl = `${endpoint}/${bucketName}`;
 
   return {
-    bucket: b2BucketName,
+    bucket: bucketName,
 
     async put(key: string, body: ReadableStream, contentType: string, size?: number) {
       const url = `${bucketUrl}/${key}`;
       const headers: Record<string, string> = { "Content-Type": contentType };
       if (size) headers["Content-Length"] = size.toString();
-      
+
       const res = await aws.fetch(url, {
         method: "PUT",
         headers,
@@ -72,7 +98,6 @@ export function createStorage(env: any = {}) {
         body: buffer,
       });
       if (!res.ok) {
-        // 输出完整响应体，便于 CF 日志定位 B2 具体报错（如 411 MissingContentLength）
         const text = await res.text();
         console.error(`Multipart part B2 error: ${res.status} ${res.statusText} | url=${url} | body=${text}`);
         throw new Error(`上传分片失败: ${res.status} ${text}`);

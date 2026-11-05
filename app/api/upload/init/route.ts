@@ -4,6 +4,7 @@ import { getDb, type Env } from "@/lib/db";
 import { uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { createStorage, storageKey } from "@/lib/storage";
+import { getActiveNode } from "@/lib/storage-nodes";
 
 export const runtime = "nodejs";
 
@@ -32,18 +33,22 @@ export async function POST(req: Request) {
     const fileId = crypto.randomUUID();
     const key = storageKey(userId, fileId, body.filename);
 
-    const storage = createStorage(e);
+    const db = getDb(e);
+    // 多节点：选第一个启用的节点实例化客户端，并把 nodeId 记入会话
+    const node = await getActiveNode(db);
+    const storage = node ? createStorage(node) : createStorage(null, e);
+    const nodeId = node?.id ?? null;
     const uploadId = await storage.createMultipartUpload(
       key,
       body.mime || "application/octet-stream",
     );
 
-    const db = getDb(e);
     await db.insert(uploadSessions).values({
       id: fileId,
       userId,
       key,
       uploadId,
+      nodeId,
       status: "uploading",
       createdAt: new Date(),
     });

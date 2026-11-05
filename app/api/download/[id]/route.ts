@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 
 
 export async function GET(
@@ -32,7 +32,7 @@ export async function GET(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const storage = createStorage(e);
+  const storage = await getStorageForNode(db, e, row.nodeId);
   const obj = await storage.getStream(row.r2Key);
   if (!obj || !obj.body) {
     return NextResponse.json({ error: "object_missing" }, { status: 404 });

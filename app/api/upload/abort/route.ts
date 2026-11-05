@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 
 export const runtime = "nodejs";
 
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       .get();
 
     // 尽力清理云端分片，忽略失败
-    const storage = createStorage(e);
+    const storage = await getStorageForNode(db, e, sess?.nodeId);
     await storage.abortMultipartUpload(body.key, body.uploadId).catch(() => {});
 
     // 删除会话记录

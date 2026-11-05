@@ -6,6 +6,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { createStorage, storageKey } from "@/lib/storage";
+import { getActiveNode } from "@/lib/storage-nodes";
 
 
 export async function PUT(req: Request) {
@@ -61,9 +62,11 @@ export async function PUT(req: Request) {
     const declared = Number(req.headers.get("content-length") ?? "0");
     const size = Number.isFinite(declared) && declared > 0 ? declared : 0;
 
-    const storage = createStorage(e);
-    
-    // 2. 把 size 作为第四个参数传给 put，满足 B2 的 Content-Length 要求
+    // 2. 多节点：选第一个启用的存储节点，用它实例化客户端并记录 nodeId
+    const node = await getActiveNode(db);
+    const storage = node ? createStorage(node) : createStorage(null, e);
+    const nodeId = node?.id ?? null;
+    // 3. 把 size 作为第四个参数传给 put，满足 B2 的 Content-Length 要求
     await storage.put(key, req.body, mime, size);
 
     const now = new Date();
@@ -78,6 +81,7 @@ export async function PUT(req: Request) {
         size,
         mime,
         r2Key: key,
+        nodeId,
         createdAt: now,
         updatedAt: now,
       });

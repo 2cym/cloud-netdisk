@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 
 export const runtime = "nodejs";
 
@@ -21,7 +21,7 @@ async function collectSubtree(
   userId: string,
   rootId: string,
 ) {
-  const r2Keys: string[] = [];
+  const items: { key: string; nodeId: string | null }[] = [];
   const ids: string[] = [rootId];
   const queue: string[] = [rootId];
   while (queue.length) {
@@ -34,10 +34,10 @@ async function collectSubtree(
     for (const r of rows) {
       ids.push(r.id);
       if (r.isFolder) queue.push(r.id);
-      else if (r.r2Key) r2Keys.push(r.r2Key);
+      else if (r.r2Key) items.push({ key: r.r2Key, nodeId: r.nodeId ?? null });
     }
   }
-  return { ids, r2Keys };
+  return { ids, items };
 }
 
 // 恢复单个文件/文件夹到原目录（同时恢复仍处于删除状态的祖先目录）
@@ -106,10 +106,24 @@ export async function DELETE(
     .get();
   if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const { ids, r2Keys } = row.isFolder
+  const { ids, items } = row.isFolder
     ? await collectSubtree(db, userId, row.id)
-    : { ids: [row.id], r2Keys: row.r2Key ? [row.r2Key] : [] };
+    : {
+        ids: [row.id],
+        items: row.r2Key ? [{ key: row.r2Key, nodeId: row.nodeId ?? null }] : [],
+      };
 
+  // 先物理删除 B2 对象（逐个删除，失败只记录不中断）
+  for (const it of items) {
+    try {
+      const storage = await getStorageForNode(db, e, it.nodeId);
+      await storage.remove(it.key);
+    } catch (err) {
+      console.error(`删除 B2 对象失败: ${it.key}`, err);
+    }
+  }
+
+  // 再删 D1 数据库记录
   const statements = [];
   for (let i = 0; i < ids.length; i += 50) {
     const slice = ids.slice(i, i + 50);
@@ -120,11 +134,6 @@ export async function DELETE(
     );
   }
   await db.batch(statements as never);
-
-  if (r2Keys.length) {
-    const storage = createStorage(e);
-    await Promise.allSettled(r2Keys.map((k) => storage.remove(k)));
-  }
 
   return NextResponse.json({ ok: true, deleted: ids.length });
 }

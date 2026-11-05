@@ -5,7 +5,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
 
 
 async function resolveUser() {

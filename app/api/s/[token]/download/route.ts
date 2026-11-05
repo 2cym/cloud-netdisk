@@ -3,7 +3,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files, shares } from "@/drizzle/schema";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 import { sha256Hex } from "@/lib/crypto";
 
 export const runtime = "nodejs";
@@ -57,7 +57,7 @@ export async function GET(
     .run()
     .catch(() => {});
 
-  const storage = createStorage(e);
+  const storage = await getStorageForNode(db, e, file.nodeId);
   const obj = await storage.getStream(file.r2Key);
   if (!obj || !obj.body) {
     return NextResponse.json({ error: "object_missing" }, { status: 404 });

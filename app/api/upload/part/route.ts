@@ -3,7 +3,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb, type Env } from "@/lib/db";
 import { uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 import { eq, and } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -34,7 +34,7 @@ export async function PUT(req: Request) {
     // 校验该 uploadId 属于当前用户，且 key 与会话记录严格一致
     const db = getDb(e);
     const sess = await db
-      .select({ id: uploadSessions.id, key: uploadSessions.key })
+      .select({ id: uploadSessions.id, key: uploadSessions.key, nodeId: uploadSessions.nodeId })
       .from(uploadSessions)
       .where(
         and(
@@ -50,7 +50,7 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "key_mismatch" }, { status: 403 });
     }
 
-    const storage = createStorage(e);
+    const storage = await getStorageForNode(db, e, sess.nodeId);
     // Workers 的 fetch 发流式 body 会被强制 chunked 且不收 Content-Length → B2 报 411。
     // 分片仅 5MB，读进内存（ArrayBuffer）后显式带 Content-Length 才能破局。
     const buffer = await req.arrayBuffer();

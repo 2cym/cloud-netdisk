@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files, uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { getStorageForNode } from "@/lib/storage-nodes";
 
 export const runtime = "nodejs";
 
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "key_mismatch" }, { status: 403 });
     }
 
-    const storage = createStorage(e);
+    const storage = await getStorageForNode(db, e, sess.nodeId);
     await storage.completeMultipartUpload(body.key, body.uploadId, body.parts);
 
     // 合并成功，写 files 表
@@ -67,6 +67,7 @@ export async function POST(req: Request) {
       size: Number(body.size ?? 0),
       mime: body.mime ?? "application/octet-stream",
       r2Key: body.key,
+      nodeId: sess.nodeId,
       createdAt: now,
       updatedAt: now,
     });
