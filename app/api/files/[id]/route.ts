@@ -1,10 +1,11 @@
 export const runtime = "nodejs";
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
+import { collectSubtree } from "@/lib/file-tree";
 
 
 async function resolveUser() {
@@ -13,31 +14,6 @@ async function resolveUser() {
   const { auth } = createAuth(e);
   const session = await auth();
   return { e, userId: session?.user?.id ?? null };
-}
-
-// 递归收集子树下的文件 id 与 r2Key
-async function collectSubtree(
-  db: ReturnType<typeof getDb>,
-  userId: string,
-  rootId: string,
-) {
-  const r2Keys: string[] = [];
-  const ids: string[] = [rootId];
-  const queue: string[] = [rootId];
-  while (queue.length) {
-    const batch = queue.splice(0, 50);
-    const rows = await db
-      .select()
-      .from(files)
-      .where(and(eq(files.userId, userId), inArray(files.parentId, batch)))
-      .all();
-    for (const r of rows) {
-      ids.push(r.id);
-      if (r.isFolder) queue.push(r.id);
-      else if (r.r2Key) r2Keys.push(r.r2Key);
-    }
-  }
-  return { ids, r2Keys };
 }
 
 export async function DELETE(

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { shares } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdmin } from "@/lib/authz";
 
 export const runtime = "nodejs";
 
@@ -9,7 +9,9 @@ export async function DELETE(
   _req: Request,
   { params }: { params: { id: string } },
 ) {
-  const { db } = await requireAdmin();
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz.response;
+  const { db } = authz.ctx;
 
   const row = await db
     .select({ id: shares.id })

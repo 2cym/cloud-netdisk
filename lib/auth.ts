@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { users, accounts, verificationTokens } from "@/drizzle/schema";
 import { verifyPassword } from "@/lib/crypto";
+import { effectiveRole, type Role } from "@/lib/roles";
 
 export function createAuth(env: Env) {
   const db = getDb(env);
@@ -44,21 +45,41 @@ export function createAuth(env: Env) {
           if (row.isBanned) {
             throw new Error("账号已被封禁");
           }
-          return { id: row.id, email: row.email, name: row.name ?? undefined };
+          return {
+            id: row.id,
+            email: row.email,
+            name: row.name ?? undefined,
+            role: effectiveRole(row.role, row.email),
+          };
         },
       }),
     ],
     callbacks: {
       async jwt({ token, user }) {
-        if (user?.id) token.sub = user.id;
+        if (user?.id) {
+          token.sub = user.id;
+          token.role = user.role ?? "user";
+        }
+        // 老 token（本次升级前签发）没有 role：回填一次并写回 JWT，之后不再查库
+        if (!token.role && token.sub) {
+          const row = await db
+            .select({ role: users.role, email: users.email })
+            .from(users)
+            .where(eq(users.id, token.sub))
+            .get();
+          token.role = row ? effectiveRole(row.role, row.email) : "user";
+        }
         return token;
       },
       async session({ session, token }) {
-        if (session.user && token.sub) session.user.id = token.sub;
+        if (session.user) {
+          if (token.sub) session.user.id = token.sub;
+          // 角色快照：后台改动后，目标用户下次登录才拿到新角色
+          // token 的索引签名是 unknown，这里显式收敛到 Role
+          session.user.role = (token.role as Role | undefined) ?? "user";
+        }
         return session;
       },
     },
   });
 }
-
-export type Auth = ReturnType<typeof createAuth>;

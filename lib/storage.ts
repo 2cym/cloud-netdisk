@@ -141,13 +141,6 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
       };
     },
 
-    async head(key: string) {
-      const url = `${bucketUrl}/${key}`;
-      const res = await aws.fetch(url, { method: "HEAD" });
-      if (!res.ok) return null;
-      return res;
-    },
-
     async remove(key: string) {
       const url = `${bucketUrl}/${key}`;
       const res = await aws.fetch(url, { method: "DELETE" });

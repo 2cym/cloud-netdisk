@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { files, shares, users } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdmin } from "@/lib/authz";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const { db } = await requireAdmin();
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz.response;
+  const { db } = authz.ctx;
 
   const rows = await db
     .select({

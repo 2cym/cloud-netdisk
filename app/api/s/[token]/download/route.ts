@@ -4,7 +4,11 @@ import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files, shares } from "@/drizzle/schema";
 import { getStorageForNode } from "@/lib/storage-nodes";
-import { sha256Hex } from "@/lib/crypto";
+import {
+  readCookie,
+  shareUnlockCookieName,
+  shareUnlockProof,
+} from "@/lib/share-cookie";
 
 export const runtime = "nodejs";
 
@@ -38,9 +42,10 @@ export async function GET(
 
   // 有密码必须解锁
   if (share.password) {
-    const proof = await sha256Hex(`${params.token}:${share.id}:${e.AUTH_SECRET}`);
-    const cookie = req.headers.get("cookie") ?? "";
-    if (!cookie.includes(`share_unlock=${proof}`)) {
+    const name = shareUnlockCookieName(params.token);
+    const proof = await shareUnlockProof(params.token, share.id, e.AUTH_SECRET);
+    const got = readCookie(req.headers.get("cookie"), name);
+    if (got !== proof) {
       return NextResponse.json({ error: "locked" }, { status: 401 });
     }
   }

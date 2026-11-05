@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { getDb } from "@/lib/db";
 import { users, files } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdmin } from "@/lib/authz";
+import { isMainAdmin } from "@/lib/roles";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const { db } = await requireAdmin();
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz.response;
+  const { db } = authz.ctx;
 
   // 全部用户
   const all = await db
@@ -31,7 +33,7 @@ export async function GET() {
     .where(eq(files.isDeleted, false))
     .groupBy(files.userId)
     .all();
-  const usedMap = new Map(usedRows.map((r) => [r.userId, Number(r.used) ?? 0]));
+  const usedMap = new Map(usedRows.map((r) => [r.userId, Number(r.used) || 0]));
 
   const usersOut = all.map((u) => ({
     id: u.id,
@@ -39,6 +41,7 @@ export async function GET() {
     name: u.name,
     role: u.role,
     isBanned: Boolean(u.isBanned),
+    isMainAdmin: isMainAdmin(u.email),
     usedBytes: usedMap.get(u.id) ?? 0,
   }));
 

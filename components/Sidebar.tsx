@@ -8,15 +8,26 @@ import {
   Trash2,
   LogOut,
   Share2,
+  ShieldCheck,
+  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
-const ITEMS = [
+type NavItem = { key: string; label: string; href: string; icon: LucideIcon };
+
+const ITEMS: NavItem[] = [
   { key: "drive", label: "全部文件", href: "/drive", icon: HardDrive },
   { key: "shares", label: "我的分享", href: "/drive/shares", icon: Share2 },
   { key: "trash", label: "回收站", href: "/drive/trash", icon: Trash2 },
-] as const;
+];
+
+const ADMIN_ITEM: NavItem = {
+  key: "admin",
+  label: "管理后台",
+  href: "/admin/users",
+  icon: ShieldCheck,
+};
 
 export function Sidebar() {
   const { data, status } = useSession();
@@ -46,6 +57,9 @@ export function Sidebar() {
     return pathname.startsWith(href);
   }
 
+  const isAdmin = data?.user?.role === "admin";
+  const items = isAdmin ? [...ITEMS, ADMIN_ITEM] : ITEMS;
+
   return (
     <aside className="h-full flex flex-col border-r border-hairline bg-white/70 backdrop-blur-md">
       <div className="h-[72px] px-5 flex items-center">
@@ -55,7 +69,7 @@ export function Sidebar() {
       </div>
 
       <nav className="px-3 pt-2 flex-1">
-        {ITEMS.map((it) => {
+        {items.map((it) => {
           const Icon = it.icon;
           const on = isActive(it.href);
           return (

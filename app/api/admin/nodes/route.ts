@@ -1,32 +1,42 @@
 import { NextResponse } from "next/server";
 import { storageNodes } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdmin } from "@/lib/authz";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const { db } = await requireAdmin();
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz.response;
+  const { db } = authz.ctx;
   const rows = await db
     .select()
     .from(storageNodes)
     .all();
 
-  // secretKey 绝不明文返回：只暴露是否已配置
+  // 密钥类字段绝不回传：accessKey 只露前 4 位，secretKey 只暴露是否已配置
   const nodes = rows.map((n) => ({
     id: n.id,
     name: n.name,
     endpoint: n.endpoint,
     region: n.region,
     bucketName: n.bucketName,
-    accessKey: n.accessKey,
+    accessKeyMasked: maskKey(n.accessKey),
     hasSecret: Boolean(n.secretKey),
     isActive: Boolean(n.isActive),
   }));
   return NextResponse.json({ nodes });
 }
 
+function maskKey(key: string) {
+  if (!key) return "";
+  if (key.length <= 8) return "****";
+  return `${key.slice(0, 4)}****${key.slice(-2)}`;
+}
+
 export async function POST(req: Request) {
-  const { db } = await requireAdmin();
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz.response;
+  const { db } = authz.ctx;
   const body = (await req.json().catch(() => null)) as {
     name?: string;
     endpoint?: string;

@@ -3,15 +3,24 @@ import { type Db, type Env } from "@/lib/db";
 import { storageNodes, type StorageNodeRow } from "@/drizzle/schema";
 import { createStorage } from "@/lib/storage";
 
-/** 查第一个启用的存储节点，没有则返回 null。 */
+/**
+ * 为新上传挑一个启用节点：
+ * - 0 个 → null（调用方回退 env 兜底）
+ * - 1 个 → 直接返回
+ * - 多个 → 均匀随机，避免永远只有最早插入的那个节点吃到流量。
+ * 注：storage_nodes 表没有 created_at 列（0005 迁移未建），故按随机而非时间排序。
+ */
 export async function getActiveNode(db: Db): Promise<StorageNodeRow | null> {
-  const row = await db
+  const nodes = await db
     .select()
     .from(storageNodes)
     .where(eq(storageNodes.isActive, true))
-    .limit(1)
-    .get();
-  return row ?? null;
+    .all();
+  if (nodes.length === 0) return null;
+  if (nodes.length === 1) return nodes[0];
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return nodes[buf[0] % nodes.length];
 }
 
 /** 按 id 查存储节点，不存在返回 null。 */

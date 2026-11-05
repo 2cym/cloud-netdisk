@@ -3,7 +3,8 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files, shares } from "@/drizzle/schema";
-import { verifyPassword, sha256Hex } from "@/lib/crypto";
+import { verifyPassword } from "@/lib/crypto";
+import { shareUnlockCookieName, shareUnlockProof } from "@/lib/share-cookie";
 
 export const runtime = "nodejs";
 
@@ -65,6 +66,9 @@ export async function POST(
   if (!share.password) {
     return NextResponse.json({ error: "no_password" }, { status: 400 });
   }
+  if (share.expiresAt && share.expiresAt.getTime() < Date.now()) {
+    return NextResponse.json({ error: "share_expired" }, { status: 410 });
+  }
 
   const body = (await req.json().catch(() => null)) as { password?: string } | null;
   const ok = await verifyPassword(String(body?.password ?? ""), share.password);
@@ -73,14 +77,19 @@ export async function POST(
   }
 
   // 无状态解锁证明：cookie 值为 sha256(token:shareId:secret)
-  const proof = await sha256Hex(`${params.token}:${share.id}:${e.AUTH_SECRET}`);
+  const proof = await shareUnlockProof(
+    params.token,
+    share.id,
+    e.AUTH_SECRET,
+  );
   const res = NextResponse.json({ unlocked: true });
-  res.cookies.set("share_unlock", proof, {
+  res.cookies.set(shareUnlockCookieName(params.token), proof, {
     httpOnly: true,
     sameSite: "lax",
-    secure: true,
+    // path 必须为 "/"：下载走 /api/s/<token>/download，窄 path 会导致 cookie 不被携带
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
     maxAge: 3600,
-    path: `/s/${params.token}`,
   });
   return res;
 }

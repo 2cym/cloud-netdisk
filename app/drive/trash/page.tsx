@@ -85,7 +85,7 @@ export default function TrashPage() {
               {rows === null && (
                 <div className="divide-y divide-hairline">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <SkeletonRow key={i} />
+                    <SkeletonRow key={i} grid="grid-cols-[1fr_110px_130px_160px]" />
                   ))}
                 </div>
               )}

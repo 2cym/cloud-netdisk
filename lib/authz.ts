@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { eq } from "drizzle-orm";
+import { getDb, type Env, type Db } from "@/lib/db";
+import { users } from "@/drizzle/schema";
+import { createAuth } from "@/lib/auth";
+import { isAdminRole } from "@/lib/roles";
+
+export type AdminCtx = { e: Env; db: Db; userId: string; email: string };
+
+/**
+ * 鉴权结果用显式联合类型返回，禁止 throw。
+ * 原因：Next App Router 的 route handler 只识别 redirect/notFound 这类内部错误，
+ * 抛出 Response 会被原样 rethrow，最终变成 500 而不是 401/403。
+ */
+export type RequireAdminResult =
+  | { ok: true; ctx: AdminCtx }
+  | { ok: false; response: NextResponse };
+
+const unauthorized = () =>
+  NextResponse.json({ error: "unauthorized" }, { status: 401 });
+const forbidden = () =>
+  NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+/**
+ * 校验当前登录用户是否为管理员。
+ * 以数据库记录为准（而非 JWT 快照），因此后台降级/封禁对 API 立即生效。
+ */
+export async function requireAdmin(): Promise<RequireAdminResult> {
+  const { env } = await getCloudflareContext({ async: true });
+  const e = env as unknown as Env;
+
+  const { auth } = createAuth(e);
+  const session = await auth();
+  const userId = session?.user?.id ?? null;
+  if (!userId) return { ok: false, response: unauthorized() };
+
+  const db = getDb(e);
+  const row = await db
+    .select({ role: users.role, email: users.email, isBanned: users.isBanned })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!row) return { ok: false, response: unauthorized() };
+  if (row.isBanned) return { ok: false, response: forbidden() };
+  if (!isAdminRole(row.role, row.email)) {
+    return { ok: false, response: forbidden() };
+  }
+
+  return { ok: true, ctx: { e, db, userId, email: row.email } };
+}

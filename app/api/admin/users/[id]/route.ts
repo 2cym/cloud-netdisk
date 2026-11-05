@@ -1,26 +1,34 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { users } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/admin";
+import { requireAdmin } from "@/lib/authz";
+import { isMainAdmin } from "@/lib/roles";
 
 export const runtime = "nodejs";
+
+type Action = "ban" | "unban" | "promote" | "demote";
+
+const ACTIONS: readonly Action[] = ["ban", "unban", "promote", "demote"];
 
 export async function POST(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const { db, userId } = await requireAdmin();
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz.response;
+  const { db, userId } = authz.ctx;
 
   const body = (await req.json().catch(() => null)) as {
-    action?: "ban" | "unban";
+    action?: Action;
   } | null;
-  if (body?.action !== "ban" && body?.action !== "unban") {
+  const action = body?.action;
+  if (!action || !ACTIONS.includes(action)) {
     return NextResponse.json({ error: "invalid_action" }, { status: 400 });
   }
 
   // 目标用户必须存在
   const target = await db
-    .select({ id: users.id, email: users.email })
+    .select({ id: users.id, email: users.email, role: users.role })
     .from(users)
     .where(eq(users.id, params.id))
     .get();
@@ -28,16 +36,33 @@ export async function POST(
     return NextResponse.json({ error: "user_not_found" }, { status: 404 });
   }
 
-  // 不能封禁自己，避免把自己锁在后台外
-  if (body.action === "ban" && target.id === userId) {
-    return NextResponse.json({ error: "cannot_ban_self" }, { status: 400 });
+  // 主管理员防暴政：封禁 / 降级一律拦截（邮箱为准，不依赖 role 字段是否被误改）
+  if (isMainAdmin(target.email) && (action === "ban" || action === "demote")) {
+    return NextResponse.json(
+      { error: "main_admin_protected" },
+      { status: 403 },
+    );
   }
 
-  await db
-    .update(users)
-    .set({ isBanned: body.action === "ban" })
-    .where(eq(users.id, params.id))
-    .run();
+  // 不能封禁/降级自己，避免把自己锁在后台外
+  if (target.id === userId && (action === "ban" || action === "demote")) {
+    return NextResponse.json(
+      { error: action === "ban" ? "cannot_ban_self" : "cannot_demote_self" },
+      { status: 400 },
+    );
+  }
 
-  return NextResponse.json({ ok: true, isBanned: body.action === "ban" });
+  if (action === "ban" || action === "unban") {
+    const isBanned = action === "ban";
+    await db
+      .update(users)
+      .set({ isBanned })
+      .where(eq(users.id, params.id))
+      .run();
+    return NextResponse.json({ ok: true, isBanned });
+  }
+
+  const role = action === "promote" ? "admin" : "user";
+  await db.update(users).set({ role }).where(eq(users.id, params.id)).run();
+  return NextResponse.json({ ok: true, role });
 }

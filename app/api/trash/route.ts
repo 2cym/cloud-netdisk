@@ -28,8 +28,15 @@ export async function GET() {
     .orderBy(desc(files.deletedAt))
     .all();
 
+  // 软删除会连带标记整棵子树，这里只回传"被删除的根节点"：
+  // 父节点不在已删集合里的，就是这一批删除的入口（避免删一个文件夹出现 N+1 行）。
+  const deletedIds = new Set(rows.map((r) => r.id));
+  const roots = rows.filter(
+    (r) => !r.parentId || !deletedIds.has(r.parentId),
+  );
+
   return NextResponse.json({
-    files: rows.map((r) => ({
+    files: roots.map((r) => ({
       ...r,
       createdAt: r.createdAt?.toISOString() ?? r.createdAt,
       updatedAt: r.updatedAt?.toISOString() ?? r.updatedAt,
