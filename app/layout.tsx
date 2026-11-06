@@ -21,6 +21,27 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: NAME_SHIM }} />
       </head>
       <body className="h-full font-sans">
+        {/* SVG 滤镜：液态玻璃边缘折射效果，被 ::before 的 backdrop-filter: url(#glass-lens) 引用 */}
+        <svg
+          style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}
+          aria-hidden="true"
+        >
+          <filter id="glass-lens">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.01"
+              numOctaves={2}
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale={40}
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </svg>
         <Providers>{children}</Providers>
       </body>
     </html>
