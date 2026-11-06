@@ -1,0 +1,42 @@
+export const runtime = "nodejs";
+
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { type Env } from "@/lib/db";
+import { createStorage } from "@/lib/storage";
+
+/**
+ * 按 key 从 B2 流式读取壁纸图片。
+ * 不要求登录（key 含随机 UUID，不可猜测），但校验 key 必须以 wallpapers/ 开头。
+ * 浏览器对 CSS background-image 发起的同源 GET 会自动携带 cookie，故即使加 auth 也无妨，
+ * 这里选择免 auth 以避免壁纸在页面渲染初期因 session 校验延迟而闪烁。
+ */
+export async function GET(req: Request) {
+  try {
+    const url = new URL(req.url);
+    const key = url.searchParams.get("key");
+    if (!key || !key.startsWith("wallpapers/")) {
+      return NextResponse.json({ error: "invalid_key" }, { status: 400 });
+    }
+
+    const { env } = await getCloudflareContext({ async: true });
+    const e = env as unknown as Env;
+    const storage = createStorage(null, e);
+
+    const obj = await storage.getStream(key);
+    if (!obj || !obj.body) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+
+    const headers = new Headers();
+    headers.set(
+      "Content-Type",
+      obj.contentType || "application/octet-stream",
+    );
+    // 壁纸不变，缓存一天
+    headers.set("Cache-Control", "public, max-age=86400");
+    return new Response(obj.body as ReadableStream, { headers });
+  } catch {
+    return NextResponse.json({ error: "internal_error" }, { status: 500 });
+  }
+}

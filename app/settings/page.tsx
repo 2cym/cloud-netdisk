@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2 } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { useMaterial, type Material } from "@/lib/material";
+import { useWallpaper, type WallpaperMode } from "@/lib/wallpaper";
 import { cn } from "@/lib/utils";
 
 const MATERIALS: {
@@ -19,17 +20,39 @@ const MATERIALS: {
   {
     key: "liquid",
     label: "液态玻璃",
-    desc: "24px 模糊 + 饱和增强 + 鼠标追随高光",
+    desc: "20px 模糊 + 饱和增强 + SVG 边缘折射 + 鼠标追随高光",
   },
+];
+
+const WALLPAPER_MODES: {
+  key: WallpaperMode;
+  label: string;
+  desc: string;
+}[] = [
+  { key: "none", label: "无壁纸", desc: "纯色背景，最简洁" },
+  { key: "bing", label: "必应每日", desc: "自动拉取必应每日壁纸" },
+  { key: "custom", label: "自定义上传", desc: "上传你自己的壁纸图片" },
 ];
 
 export default function SettingsPage() {
   const { status } = useSession();
   const { material, setMaterial } = useMaterial();
+  const { mode: wpMode, setMode: setWpMode, uploadCustom, uploading } = useWallpaper();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setMounted(true), []);
+
+  const handleFileSelect = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      await uploadCustom(file);
+      e.target.value = "";
+    },
+    [uploadCustom],
+  );
 
   if (status === "loading") return null;
 
@@ -75,13 +98,57 @@ export default function SettingsPage() {
               </div>
             </section>
 
+            {/* 壁纸 */}
+            <section>
+              <h2 className="text-[14px] font-medium text-ink-900 mb-1">壁纸</h2>
+              <p className="text-[12px] text-ink-400 mb-4">
+                选择全局背景壁纸。配合液态玻璃材质，壁纸细节会透过玻璃表面产生折射效果。
+              </p>
+              <div className="grid grid-cols-3 gap-3">
+                {WALLPAPER_MODES.map((w) => (
+                  <WallpaperCard
+                    key={w.key}
+                    label={w.label}
+                    desc={w.desc}
+                    active={wpMode === w.key}
+                    onClick={() => setWpMode(w.key)}
+                  />
+                ))}
+              </div>
+
+              {/* 自定义上传入口 */}
+              {wpMode === "custom" && (
+                <div className="mt-3">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={handleFileSelect}
+                  />
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading}
+                    className="h-9 px-4 rounded-md border border-hairline bg-white text-[13px] text-ink-700 hover:bg-ink-50 transition disabled:opacity-50 inline-flex items-center gap-2"
+                  >
+                    {uploading ? (
+                      <Loader2 className="size-4 animate-spin" strokeWidth={1.8} />
+                    ) : (
+                      <UploadCloud className="size-4" strokeWidth={1.8} />
+                    )}
+                    {uploading ? "上传中…" : "选择图片上传"}
+                  </button>
+                </div>
+              )}
+            </section>
+
             {/* 材质 */}
             <section>
               <h2 className="text-[14px] font-medium text-ink-900 mb-1">
                 材质风格
               </h2>
               <p className="text-[12px] text-ink-400 mb-4">
-                选择全局表面（侧边栏、顶栏、卡片、弹窗）的视觉材质。液态玻璃模式下，移动鼠标可见追随高光。
+                选择全局表面（侧边栏、顶栏、卡片、弹窗）的视觉材质。液态玻璃模式下，移动鼠标可见追随高光与边缘折射。
               </p>
               <div className="grid grid-cols-3 gap-3">
                 {MATERIALS.map((m) => (
@@ -101,19 +168,21 @@ export default function SettingsPage() {
             <section>
               <h2 className="text-[14px] font-medium text-ink-900 mb-1">预览</h2>
               <p className="text-[12px] text-ink-400 mb-4">
-                下方面板的样式随当前材质实时变化。
+                下方面板的样式随当前材质与壁纸实时变化。
               </p>
               <div className="glass-surface rounded-xl border border-hairline p-6">
                 <div className="flex items-center gap-3 mb-3">
                   <div className="size-10 rounded-lg bg-ink-50 grid place-items-center">
-                    <Sun className="size-5 text-ink-500" strokeWidth={1.6} />
+                    <Image className="size-5 text-ink-500" strokeWidth={1.6} />
                   </div>
                   <div>
                     <div className="text-[14px] font-medium text-ink-900">
-                      {isDark ? "暗色模式" : "浅色模式"} · {MATERIALS.find((m) => m.key === material)?.label}
+                      {isDark ? "暗色模式" : "浅色模式"} ·{" "}
+                      {MATERIALS.find((m) => m.key === material)?.label}
+                      {wpMode !== "none" && " · 有壁纸"}
                     </div>
                     <div className="text-[12px] text-ink-400">
-                      移动鼠标到本面板上可查看液态玻璃效果
+                      移动鼠标到本面板上可查看液态玻璃折射与高光效果
                     </div>
                   </div>
                 </div>
@@ -153,6 +222,36 @@ function ThemeCard({
       <Icon className="size-5 text-ink-600" strokeWidth={1.8} />
       <span className="text-[13px] text-ink-700">{label}</span>
       {active && <Check className="size-3 text-ink-700" strokeWidth={2} />}
+    </button>
+  );
+}
+
+function WallpaperCard({
+  label,
+  desc,
+  active,
+  onClick,
+}: {
+  label: string;
+  desc: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "glass-surface rounded-lg border p-4 text-left transition",
+        active
+          ? "border-ink-400 ring-1 ring-ink-400"
+          : "border-hairline hover:border-ink-300",
+      )}
+    >
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[13px] font-medium text-ink-900">{label}</span>
+        {active && <Check className="size-3.5 text-ink-700" strokeWidth={2} />}
+      </div>
+      <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
     </button>
   );
 }

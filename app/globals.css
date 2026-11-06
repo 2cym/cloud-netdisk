@@ -29,9 +29,12 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* ---------- 暗色模式：ink 色阶全局反相 ----------
-   原理：Tailwind 的 text-ink-* / bg-ink-* 生成在 @layer utilities 里，
-   优先级低于此处未分层的规则，因此无需逐个组件加 dark: 变体。 */
+/* 有壁纸时 body 背景透明，让 z-index:-1 的壁纸层透出 */
+html[data-wallpaper] body {
+  background: transparent;
+}
+
+/* ---------- 暗色模式：ink 色阶全局反相 ---------- */
 .dark .text-ink-950 { color: #ffffff; }
 .dark .text-ink-900 { color: #f5f5f5; }
 .dark .text-ink-800 { color: #e5e5e5; }
@@ -57,10 +60,7 @@ body {
 
 /*
  * .glass-surface 是表面元素的 opt-in 标记。
- * 外观由 <html data-material="flat|frosted|liquid"> 驱动：
- *   flat     → 纯色不透明，无模糊
- *   frosted  → blur(16px) + 半透明
- *   liquid   → 极致通透 + 强高光边缘 + SVG 位移折射边缘 + 鼠标追随光斑
+ * 外观由 <html data-material="flat|frosted|liquid"> 驱动。
  */
 .glass-surface {
   background-color: var(--surface-solid);
@@ -73,19 +73,18 @@ body {
   border-color: var(--glass-border);
 }
 
-/* ---- 液态玻璃：四层组合 ----
- * 层 1 — 极致通透背景
- * 层 2 — backdrop 模糊 + 饱和增强
- * 层 3 — 强高光边缘 box-shadow（上白 0.7 / 下白 0.2 / 外投影 0.3）
- * 层 4 — ::before 伪元素：mask 镂空中心只留 2px 边框环，
- *        叠加渐变高光 + backdrop-filter: url(#glass-lens) 触发 SVG 位移折射
- * 额外 — 鼠标追随径向光斑（--mx / --my 由 MouseTracker 驱动）
+/* ===== 液态玻璃：真·物理折射 =====
+ * 层 1 — 极致通透背景：rgba(255,255,255,0.05)
+ * 层 2 — backdrop 模糊：blur(20px) saturate(180%)
+ * 层 3 — 强高光边缘 box-shadow + border
+ * 层 4 — ::before 边缘折射环：mask 镂空中心 2px 边框 + SVG 位移滤镜 url(#glass-lens)
+ * 层 5 — ::after 鼠标追随高光：radial-gradient 600px 80%
  */
 [data-material="liquid"] .glass-surface {
   position: relative;
-  background-color: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(20px) saturate(200%);
-  -webkit-backdrop-filter: blur(20px) saturate(200%);
+  background-color: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.7),
@@ -93,7 +92,7 @@ body {
     0 8px 32px rgba(0, 0, 0, 0.3);
 }
 
-/* 鼠标追随光斑：叠加在通透背景之上 */
+/* 鼠标追随高光 */
 [data-material="liquid"] .glass-surface::after {
   content: "";
   position: absolute;
@@ -101,13 +100,13 @@ body {
   border-radius: inherit;
   pointer-events: none;
   background: radial-gradient(
-    400px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.08),
-    transparent 45%
+    600px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.15),
+    transparent 80%
   );
 }
 
-/* 边缘折射环：mask 镂空中心，只保留 2px 边框区域施加 SVG 位移 */
+/* 边缘折射环：mask 镂空中心 → 只留 2px 边框 → SVG 位移扭曲 */
 [data-material="liquid"] .glass-surface::before {
   content: "";
   position: absolute;
@@ -133,16 +132,7 @@ body {
   z-index: 1;
 }
 
-/* 暗色模式：通透背景不变，光斑略柔 */
-.dark[data-material="liquid"] .glass-surface::after {
-  background: radial-gradient(
-    400px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.06),
-    transparent 45%
-  );
-}
-
-/* 独立类：可直接挂在元素上，不依赖 data-material */
+/* 独立类 */
 .glass-frosted {
   backdrop-filter: blur(16px) saturate(180%);
   -webkit-backdrop-filter: blur(16px) saturate(180%);
@@ -152,9 +142,9 @@ body {
 
 .glass-liquid {
   position: relative;
-  background-color: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(20px) saturate(200%);
-  -webkit-backdrop-filter: blur(20px) saturate(200%);
+  background-color: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.7),
