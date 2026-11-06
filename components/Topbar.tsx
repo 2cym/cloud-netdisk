@@ -17,7 +17,7 @@ export function Topbar({
   onSearchChange: (v: string) => void;
 }) {
   return (
-    <header className="h-[72px] px-8 flex items-center gap-4 border-b border-hairline bg-white/70 backdrop-blur-md">
+    <header className="glass-surface h-[72px] px-8 flex items-center gap-4 border-b border-hairline">
       <div className="relative flex-1 max-w-[360px]">
         <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-300" strokeWidth={1.8} />
         <input

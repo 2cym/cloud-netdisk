@@ -58,7 +58,7 @@ export default function TrashPage() {
         <Sidebar />
       </div>
       <div className="pl-[248px]">
-        <div className="fixed top-0 left-[248px] right-0 z-20 h-[72px] px-8 flex items-center justify-between border-b border-hairline bg-white/70 backdrop-blur-md">
+        <div className="fixed top-0 left-[248px] right-0 z-20 h-[72px] px-8 flex items-center justify-between border-b border-hairline glass-surface">
           <div className="text-[14px] font-medium text-ink-900">回收站</div>
           {rows && rows.length > 0 && (
             <motion.button
@@ -74,7 +74,7 @@ export default function TrashPage() {
 
         <main className="pt-[104px] px-8 pb-16">
           <div className="max-w-[1100px] mx-auto">
-            <div className="rounded-lg border border-hairline bg-white overflow-hidden">
+            <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
               <div className="grid grid-cols-[1fr_110px_130px_160px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>

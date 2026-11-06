@@ -77,7 +77,7 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      <div className="rounded-lg border border-hairline bg-white overflow-hidden">
+      <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
         <div className="grid grid-cols-[1fr_140px_110px_100px_180px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>邮箱</span>
           <span>角色</span>

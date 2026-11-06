@@ -147,7 +147,7 @@ export default function DrivePage() {
               {debouncedQ ? "搜索结果" : "文件"}
             </h2>
 
-            <div className="rounded-lg border border-hairline bg-white overflow-hidden">
+            <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
               <div className="grid grid-cols-[1fr_110px_130px_128px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>

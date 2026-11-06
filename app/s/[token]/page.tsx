@@ -70,7 +70,7 @@ export default function PublicSharePage() {
 
   return (
     <main className="min-h-full flex items-center justify-center px-6">
-      <div className="w-full max-w-sm rounded-xl border border-hairline bg-white/80 backdrop-blur-md p-6">
+      <div className="glass-surface w-full max-w-sm rounded-xl border border-hairline p-6">
         <div className="mb-5">
           <div className="text-[13px] tracking-tight text-ink-500">Cloud · 分享</div>
         </div>

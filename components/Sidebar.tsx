@@ -9,10 +9,12 @@ import {
   LogOut,
   Share2,
   ShieldCheck,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 type NavItem = { key: string; label: string; href: string; icon: LucideIcon };
 
@@ -21,6 +23,13 @@ const ITEMS: NavItem[] = [
   { key: "shares", label: "我的分享", href: "/drive/shares", icon: Share2 },
   { key: "trash", label: "回收站", href: "/drive/trash", icon: Trash2 },
 ];
+
+const SETTINGS_ITEM: NavItem = {
+  key: "settings",
+  label: "设置",
+  href: "/settings",
+  icon: Settings,
+};
 
 const ADMIN_ITEM: NavItem = {
   key: "admin",
@@ -47,7 +56,6 @@ export function Sidebar() {
 
   useEffect(() => {
     loadStats();
-    // 上传/删除/移动后，其他组件 dispatch 该事件触发刷新，左下角立即更新
     window.addEventListener("stats:refresh", loadStats);
     return () => window.removeEventListener("stats:refresh", loadStats);
   }, [loadStats]);
@@ -58,10 +66,12 @@ export function Sidebar() {
   }
 
   const isAdmin = data?.user?.role === "admin";
-  const items = isAdmin ? [...ITEMS, ADMIN_ITEM] : ITEMS;
+  const items = isAdmin
+    ? [...ITEMS, ADMIN_ITEM, SETTINGS_ITEM]
+    : [...ITEMS, SETTINGS_ITEM];
 
   return (
-    <aside className="h-full flex flex-col border-r border-hairline bg-white/70 backdrop-blur-md">
+    <aside className="glass-surface h-full flex flex-col border-r border-hairline">
       <div className="h-[72px] px-5 flex items-center">
         <div className="text-[15px] font-medium tracking-tight text-ink-950">
           Cloud
@@ -112,6 +122,7 @@ export function Sidebar() {
               {data?.user?.name ?? data?.user?.email ?? ""}
             </div>
           </div>
+          <ThemeToggle />
           <motion.button
             whileTap={{ scale: 0.98 }}
             onClick={() => signOut({ callbackUrl: "/" })}

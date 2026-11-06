@@ -122,7 +122,7 @@ export default function AdminNodesPage() {
       )}
 
       {/* 添加节点表单 */}
-      <div className="rounded-lg border border-hairline bg-white p-4 mb-6 max-w-[560px]">
+      <div className="rounded-lg border border-hairline glass-surface p-4 mb-6 max-w-[560px]">
         <div className="text-[13px] font-medium text-ink-700 mb-3">添加节点</div>
         <div className="grid grid-cols-2 gap-3">
           <label className="col-span-1 block">
@@ -186,7 +186,7 @@ export default function AdminNodesPage() {
       </div>
 
       {/* 节点列表 */}
-      <div className="rounded-lg border border-hairline bg-white overflow-hidden">
+      <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
         <div className="grid grid-cols-[1fr_1fr_120px_90px_130px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>节点</span>
           <span>Endpoint</span>

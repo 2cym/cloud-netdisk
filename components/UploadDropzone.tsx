@@ -288,7 +288,7 @@ export function UploadDropzone({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-[#eaf2ff]/60 backdrop-blur-md grid place-items-center pointer-events-none"
+            className="fixed inset-0 z-50 bg-[#eaf2ff]/60 dark:bg-[#1a2332]/60 backdrop-blur-md grid place-items-center pointer-events-none"
           >
             <div className="text-[14px] text-ink-700">松开以上传</div>
           </motion.div>

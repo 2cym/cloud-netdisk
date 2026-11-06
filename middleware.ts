@@ -4,7 +4,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { createAuth } from "@/lib/auth";
 import type { Env } from "@/lib/db";
 
-const PROTECTED = ["/drive", "/admin"];
+const PROTECTED = ["/drive", "/admin", "/settings"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -28,5 +28,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/drive/:path*", "/admin/:path*"],
+  matcher: ["/drive/:path*", "/admin/:path*", "/settings/:path*"],
 };

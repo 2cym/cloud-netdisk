@@ -1,0 +1,191 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useTheme } from "next-themes";
+import { motion } from "framer-motion";
+import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Sidebar } from "@/components/Sidebar";
+import { useMaterial, type Material } from "@/lib/material";
+import { cn } from "@/lib/utils";
+
+const MATERIALS: {
+  key: Material;
+  label: string;
+  desc: string;
+}[] = [
+  { key: "flat", label: "极简纯色", desc: "不透明、无模糊，性能最优" },
+  { key: "frosted", label: "毛玻璃", desc: "16px 模糊，轻度透视" },
+  {
+    key: "liquid",
+    label: "液态玻璃",
+    desc: "24px 模糊 + 饱和增强 + 鼠标追随高光",
+  },
+];
+
+export default function SettingsPage() {
+  const { status } = useSession();
+  const { material, setMaterial } = useMaterial();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
+
+  if (status === "loading") return null;
+
+  const isDark = mounted && resolvedTheme === "dark";
+
+  return (
+    <div className="min-h-full">
+      <div className="fixed inset-y-0 left-0 w-[248px] z-30">
+        <Sidebar />
+      </div>
+      <div className="pl-[248px]">
+        <div className="fixed top-0 left-[248px] right-0 z-20 h-[72px] px-8 flex items-center border-b border-hairline glass-surface">
+          <div className="text-[14px] font-medium text-ink-900">设置</div>
+        </div>
+
+        <main className="pt-[104px] px-8 pb-16">
+          <div className="max-w-[640px] mx-auto space-y-10">
+            {/* 外观模式 */}
+            <section>
+              <h2 className="text-[14px] font-medium text-ink-900 mb-1">外观模式</h2>
+              <p className="text-[12px] text-ink-400 mb-4">
+                切换浅色 / 暗色，跟随系统设置时会自动适配。
+              </p>
+              <div className="grid grid-cols-3 gap-3">
+                <ThemeCard
+                  active={mounted && resolvedTheme === "light"}
+                  onClick={() => setTheme("light")}
+                  icon={Sun}
+                  label="浅色"
+                />
+                <ThemeCard
+                  active={mounted && resolvedTheme === "dark"}
+                  onClick={() => setTheme("dark")}
+                  icon={Moon}
+                  label="暗色"
+                />
+                <ThemeCard
+                  active={mounted && resolvedTheme === "system"}
+                  onClick={() => setTheme("system")}
+                  icon={Monitor}
+                  label="跟随系统"
+                />
+              </div>
+            </section>
+
+            {/* 材质 */}
+            <section>
+              <h2 className="text-[14px] font-medium text-ink-900 mb-1">
+                材质风格
+              </h2>
+              <p className="text-[12px] text-ink-400 mb-4">
+                选择全局表面（侧边栏、顶栏、卡片、弹窗）的视觉材质。液态玻璃模式下，移动鼠标可见追随高光。
+              </p>
+              <div className="grid grid-cols-3 gap-3">
+                {MATERIALS.map((m) => (
+                  <MaterialCard
+                    key={m.key}
+                    material={m.key}
+                    label={m.label}
+                    desc={m.desc}
+                    active={material === m.key}
+                    onClick={() => setMaterial(m.key)}
+                  />
+                ))}
+              </div>
+            </section>
+
+            {/* 预览 */}
+            <section>
+              <h2 className="text-[14px] font-medium text-ink-900 mb-1">预览</h2>
+              <p className="text-[12px] text-ink-400 mb-4">
+                下方面板的样式随当前材质实时变化。
+              </p>
+              <div className="glass-surface rounded-xl border border-hairline p-6">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="size-10 rounded-lg bg-ink-50 grid place-items-center">
+                    <Sun className="size-5 text-ink-500" strokeWidth={1.6} />
+                  </div>
+                  <div>
+                    <div className="text-[14px] font-medium text-ink-900">
+                      {isDark ? "暗色模式" : "浅色模式"} · {MATERIALS.find((m) => m.key === material)?.label}
+                    </div>
+                    <div className="text-[12px] text-ink-400">
+                      移动鼠标到本面板上可查看液态玻璃效果
+                    </div>
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-2 rounded-full border border-hairline px-3 py-1 text-[12px] text-ink-600">
+                  胶囊标签 · glass-surface
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function ThemeCard({
+  active,
+  onClick,
+  icon: Icon,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: typeof Sun;
+  label: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "glass-surface rounded-lg border p-4 flex flex-col items-center gap-2 transition",
+        active
+          ? "border-ink-400 ring-1 ring-ink-400"
+          : "border-hairline hover:border-ink-300",
+      )}
+    >
+      <Icon className="size-5 text-ink-600" strokeWidth={1.8} />
+      <span className="text-[13px] text-ink-700">{label}</span>
+      {active && <Check className="size-3 text-ink-700" strokeWidth={2} />}
+    </button>
+  );
+}
+
+function MaterialCard({
+  material: _material,
+  label,
+  desc,
+  active,
+  onClick,
+}: {
+  material: Material;
+  label: string;
+  desc: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <motion.button
+      whileTap={{ scale: 0.98 }}
+      onClick={onClick}
+      className={cn(
+        "glass-surface rounded-lg border p-4 text-left transition",
+        active
+          ? "border-ink-400 ring-1 ring-ink-400"
+          : "border-hairline hover:border-ink-300",
+      )}
+    >
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[13px] font-medium text-ink-900">{label}</span>
+        {active && <Check className="size-3.5 text-ink-700" strokeWidth={2} />}
+      </div>
+      <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
+    </motion.button>
+  );
+}
