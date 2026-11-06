@@ -21,6 +21,15 @@ export type FileRowDTO = {
   updatedAt: string;
 };
 
+const TYPE_FILTERS = [
+  { key: "", label: "全部" },
+  { key: "image", label: "图片" },
+  { key: "document", label: "文档" },
+  { key: "video", label: "视频" },
+  { key: "audio", label: "音频" },
+  { key: "archive", label: "压缩包" },
+] as const;
+
 export default function DrivePage() {
   const { status } = useSession();
   const [rows, setRows] = useState<FileRowDTO[] | null>(null);
@@ -28,6 +37,7 @@ export default function DrivePage() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [type, setType] = useState("");
 
   // 300ms 防抖：停止输入 300ms 后才触发搜索
   useEffect(() => {
@@ -35,11 +45,12 @@ export default function DrivePage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const load = useCallback(async (pid: string | null, q: string) => {
+  const load = useCallback(async (pid: string | null, q: string, t: string) => {
     setRows(null);
     const params = new URLSearchParams();
     if (q) params.set("q", q);
-    else if (pid) params.set("parentId", pid);
+    if (t) params.set("type", t);
+    else if (!q && pid) params.set("parentId", pid);
     const qs = params.toString();
     const res = await fetch(`/api/files${qs ? `?${qs}` : ""}`, { cache: "no-store" });
     if (!res.ok) {
@@ -51,8 +62,8 @@ export default function DrivePage() {
   }, []);
 
   useEffect(() => {
-    if (status === "authenticated") void load(parentId, debouncedQ);
-  }, [status, parentId, debouncedQ, load]);
+    if (status === "authenticated") void load(parentId, debouncedQ, type);
+  }, [status, parentId, debouncedQ, type, load]);
 
   function enter(id: string) {
     setParentId(id);
@@ -69,7 +80,7 @@ export default function DrivePage() {
       body: JSON.stringify({ name: name.trim(), parentId, isFolder: true }),
     });
     setBusy(false);
-    void load(parentId, debouncedQ);
+    void load(parentId, debouncedQ, type);
     refreshStats();
   }
 
@@ -77,12 +88,12 @@ export default function DrivePage() {
     setBusy(true);
     await fetch(`/api/files/${id}`, { method: "DELETE" });
     setBusy(false);
-    void load(parentId, debouncedQ);
+    void load(parentId, debouncedQ, type);
     refreshStats();
   }
 
   function onUploaded() {
-    void load(parentId, debouncedQ);
+    void load(parentId, debouncedQ, type);
     refreshStats();
   }
 
@@ -109,6 +120,22 @@ export default function DrivePage() {
         <main className="pt-[72px] px-8 pb-16">
           <div className="max-w-[1100px] mx-auto">
             <UploadDropzone parentId={parentId} onUploaded={onUploaded} />
+
+            <div className="mt-4 flex items-center gap-2">
+              {TYPE_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setType(f.key)}
+                  className={
+                    type === f.key
+                      ? "h-7 px-3 rounded-full bg-ink-900 text-white text-[12px] transition"
+                      : "h-7 px-3 rounded-full border border-hairline text-ink-600 hover:bg-ink-50 text-[12px] transition"
+                  }
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
 
             {debouncedQ && (
               <div className="mt-4 text-[12px] text-ink-400">
