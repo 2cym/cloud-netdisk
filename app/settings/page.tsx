@@ -37,7 +37,7 @@ const WALLPAPER_MODES: {
 export default function SettingsPage() {
   const { status } = useSession();
   const { material, setMaterial } = useMaterial();
-  const { mode: wpMode, setMode: setWpMode, uploadCustom, uploading } = useWallpaper();
+  const { mode: wpMode, setMode: setWpMode, uploadCustom, uploading, bingLoading, bingError } = useWallpaper();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -111,10 +111,24 @@ export default function SettingsPage() {
                     label={w.label}
                     desc={w.desc}
                     active={wpMode === w.key}
+                    loading={w.key === "bing" && bingLoading}
                     onClick={() => setWpMode(w.key)}
                   />
                 ))}
               </div>
+
+              {/* 必应拉取状态 */}
+              {wpMode === "bing" && bingLoading && (
+                <p className="mt-3 text-[12px] text-ink-400 inline-flex items-center gap-1.5">
+                  <Loader2 className="size-3.5 animate-spin" strokeWidth={1.8} />
+                  正在拉取必应每日壁纸…
+                </p>
+              )}
+              {wpMode === "bing" && bingError && (
+                <p className="mt-3 text-[12px] text-red-500">
+                  必应壁纸拉取失败：{bingError}（已使用环境渐变兜底，稍后重试）
+                </p>
+              )}
 
               {/* 自定义上传入口 */}
               {wpMode === "custom" && (
@@ -230,11 +244,13 @@ function WallpaperCard({
   label,
   desc,
   active,
+  loading,
   onClick,
 }: {
   label: string;
   desc: string;
   active: boolean;
+  loading?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -249,7 +265,11 @@ function WallpaperCard({
     >
       <div className="flex items-center justify-between mb-1">
         <span className="text-[13px] font-medium text-ink-900">{label}</span>
-        {active && <Check className="size-3.5 text-ink-700" strokeWidth={2} />}
+        {loading ? (
+          <Loader2 className="size-3.5 animate-spin text-ink-500" strokeWidth={1.8} />
+        ) : (
+          active && <Check className="size-3.5 text-ink-700" strokeWidth={2} />
+        )}
       </div>
       <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
     </button>

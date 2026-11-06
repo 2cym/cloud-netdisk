@@ -50,6 +50,7 @@ html[data-wallpaper] body {
 .dark .bg-ink-50  { background-color: #262626; }
 .dark .bg-ink-100 { background-color: #333333; }
 .dark .bg-ink-800 { background-color: #d4d4d4; }
+.dark .bg-white   { background-color: #1c1c1f; }
 
 .dark .hover\:bg-ink-50:hover  { background-color: #262626; }
 .dark .hover\:bg-ink-100:hover { background-color: #333333; }
@@ -73,16 +74,20 @@ html[data-wallpaper] body {
   border-color: var(--glass-border);
 }
 
-/* ===== 液态玻璃：真·物理折射 =====
- * 层 1 — 极致通透背景：rgba(255,255,255,0.05)
- * 层 2 — backdrop 模糊：blur(20px) saturate(180%)
- * 层 3 — 强高光边缘 box-shadow + border
- * 层 4 — ::before 边缘折射环：mask 镂空中心 2px 边框 + SVG 位移滤镜 url(#glass-lens)
- * 层 5 — ::after 鼠标追随高光：radial-gradient 600px 80%
+/* ===== 液态玻璃：边缘曲面透镜 + 锐利高光边缘线 =====
+ * 层 1 — 背景：rgba(255,255,255,0.05) 极致通透，透出后方壁纸
+ * 层 2 — 模糊：blur(20px) saturate(180%)，只模糊背景，不模糊内容
+ * 层 3 — 高光描边 + 厚度：border 0.2 + box-shadow 三段
+ *        （顶部 0.7 强反光白线 / 底部 0.2 弱反光 / 外投影）
+ * 层 4 — 曲面透镜：::before 保留 2px 边缘环（mask-composite: exclude），
+ *        环上叠加 顶部曲率光晕 radial-gradient + 斜向镜面反射 linear-gradient，
+ *        再用 backdrop-filter: url(#glass-lens) 让这圈边缘对壁纸产生真实位移折射
+ *        （Chrome 不支持 backdrop-filter: url()，由渐变环兜底；Safari 有真折射）
+ * 层 5 — ::after 鼠标追随高光
  */
 [data-material="liquid"] .glass-surface {
   position: relative;
-  background-color: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -90,6 +95,39 @@ html[data-wallpaper] body {
     inset 0 1px 1px rgba(255, 255, 255, 0.7),
     inset 0 -1px 1px rgba(255, 255, 255, 0.2),
     0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+/* 边缘透镜环：曲率光晕 + 镜面反射 + 真实位移折射，2px 边缘 */
+[data-material="liquid"] .glass-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background:
+    radial-gradient(
+      circle at 50% -20%,
+      rgba(255, 255, 255, 0.4),
+      transparent 60%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.85),
+      rgba(255, 255, 255, 0.18) 35%,
+      rgba(255, 255, 255, 0.05) 55%,
+      rgba(255, 255, 255, 0.45)
+    );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  backdrop-filter: url(#glass-lens);
+  -webkit-backdrop-filter: url(#glass-lens);
+  pointer-events: none;
 }
 
 /* 鼠标追随高光 */
@@ -106,32 +144,6 @@ html[data-wallpaper] body {
   );
 }
 
-/* 边缘折射环：mask 镂空中心 → 只留 2px 边框 → SVG 位移扭曲 */
-[data-material="liquid"] .glass-surface::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 2px;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.6),
-    rgba(255, 255, 255, 0)
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  backdrop-filter: url(#glass-lens);
-  -webkit-backdrop-filter: url(#glass-lens);
-  pointer-events: none;
-  z-index: 1;
-}
-
 /* 独立类 */
 .glass-frosted {
   backdrop-filter: blur(16px) saturate(180%);
@@ -142,7 +154,7 @@ html[data-wallpaper] body {
 
 .glass-liquid {
   position: relative;
-  background-color: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -158,11 +170,19 @@ html[data-wallpaper] body {
   inset: 0;
   border-radius: inherit;
   padding: 2px;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.6),
-    rgba(255, 255, 255, 0)
-  );
+  background:
+    radial-gradient(
+      circle at 50% -20%,
+      rgba(255, 255, 255, 0.4),
+      transparent 60%
+    ),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.85),
+      rgba(255, 255, 255, 0.18) 35%,
+      rgba(255, 255, 255, 0.05) 55%,
+      rgba(255, 255, 255, 0.45)
+    );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -174,7 +194,27 @@ html[data-wallpaper] body {
   backdrop-filter: url(#glass-lens);
   -webkit-backdrop-filter: url(#glass-lens);
   pointer-events: none;
-  z-index: 1;
+}
+
+/* ---------- 壁纸与背景壳 ---------- */
+
+/* 后台等外层容器用 .app-shell，壁纸激活时透明，让壁纸透出 */
+.app-shell {
+  background-color: #f7f8fa;
+}
+.dark .app-shell {
+  background-color: #0c0c0e;
+}
+html[data-wallpaper] .app-shell {
+  background: transparent;
+}
+
+/* 液态玻璃 + 无壁纸时给 body 一层环境渐变，避免玻璃后方是纯黑/纯白导致"黑块" */
+html[data-material="liquid"]:not([data-wallpaper]) body {
+  background: linear-gradient(135deg, #eef2f7 0%, #dde6f0 45%, #e9eef6 100%);
+}
+html.dark[data-material="liquid"]:not([data-wallpaper]) body {
+  background: linear-gradient(135deg, #141821 0%, #1c2433 45%, #171d28 100%);
 }
 
 /* ---------- 骨架屏 ---------- */

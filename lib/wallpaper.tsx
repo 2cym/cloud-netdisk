@@ -15,6 +15,8 @@ type WallpaperCtx = {
   mode: WallpaperMode;
   url: string | null;
   uploading: boolean;
+  bingLoading: boolean;
+  bingError: string | null;
   setMode: (m: WallpaperMode) => void;
   setCustomUrl: (url: string) => void;
   refreshBing: () => Promise<void>;
@@ -33,6 +35,8 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
   const [bingUrl, setBingUrl] = useState<string | null>(null);
   const [customUrl, setCustomUrlState] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [bingLoading, setBingLoading] = useState(false);
+  const [bingError, setBingError] = useState<string | null>(null);
 
   // 首次挂载：从 localStorage 恢复
   useEffect(() => {
@@ -50,17 +54,21 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshBing = useCallback(async () => {
+    setBingLoading(true);
+    setBingError(null);
     try {
       const res = await fetch("/api/wallpaper/bing", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`http_${res.status}`);
       const data = (await res.json()) as { url?: string };
-      if (data?.url) {
-        setBingUrl(data.url);
-        localStorage.setItem(BING_KEY, data.url);
-        localStorage.setItem(BING_DATE_KEY, new Date().toDateString());
-      }
+      if (!data?.url) throw new Error("no_image");
+      setBingUrl(data.url);
+      localStorage.setItem(BING_KEY, data.url);
+      localStorage.setItem(BING_DATE_KEY, new Date().toDateString());
     } catch {
-      // 静默失败，不影响页面使用
+      // 失败时保留上一次缓存；无缓存则 url 为空，由 CSS 环境渐变兜底
+      setBingError("必应壁纸拉取失败，请重试或改用自定义上传");
+    } finally {
+      setBingLoading(false);
     }
   }, []);
 
@@ -114,7 +122,17 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider
-      value={{ mode, url: resolvedUrl, uploading, setMode, setCustomUrl, refreshBing, uploadCustom }}
+      value={{
+        mode,
+        url: resolvedUrl,
+        uploading,
+        bingLoading,
+        bingError,
+        setMode,
+        setCustomUrl,
+        refreshBing,
+        uploadCustom,
+      }}
     >
       {children}
     </Ctx.Provider>

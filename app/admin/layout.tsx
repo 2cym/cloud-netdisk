@@ -61,7 +61,7 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen flex bg-[#f7f8fa] dark:bg-[#0c0c0e]">
+    <div className="app-shell min-h-screen flex">
       <aside className="glass-surface w-[240px] shrink-0 border-r border-hairline flex flex-col">
         <div className="h-[64px] px-5 flex items-center gap-2 text-[15px] font-medium text-ink-950">
           <ShieldCheck className="size-5 text-ink-700" strokeWidth={1.8} />
