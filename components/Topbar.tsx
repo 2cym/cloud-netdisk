@@ -7,16 +7,22 @@ export function Topbar({
   onNewFolder,
   canCreate,
   busy,
+  search,
+  onSearchChange,
 }: {
   onNewFolder: () => void;
   canCreate: boolean;
   busy: boolean;
+  search: string;
+  onSearchChange: (v: string) => void;
 }) {
   return (
     <header className="h-[72px] px-8 flex items-center gap-4 border-b border-hairline bg-white/70 backdrop-blur-md">
       <div className="relative flex-1 max-w-[360px]">
         <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-300" strokeWidth={1.8} />
         <input
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
           placeholder="搜索"
           className="w-full h-9 pl-9 pr-3 rounded-md border border-hairline bg-white text-[13px] outline-none focus:border-ink-400 transition"
         />

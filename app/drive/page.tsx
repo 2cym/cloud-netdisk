@@ -26,11 +26,22 @@ export default function DrivePage() {
   const [rows, setRows] = useState<FileRowDTO[] | null>(null);
   const [parentId, setParentId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
 
-  const load = useCallback(async (pid: string | null) => {
+  // 300ms 防抖：停止输入 300ms 后才触发搜索
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const load = useCallback(async (pid: string | null, q: string) => {
     setRows(null);
-    const q = pid ? `?parentId=${encodeURIComponent(pid)}` : "";
-    const res = await fetch(`/api/files${q}`, { cache: "no-store" });
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    else if (pid) params.set("parentId", pid);
+    const qs = params.toString();
+    const res = await fetch(`/api/files${qs ? `?${qs}` : ""}`, { cache: "no-store" });
     if (!res.ok) {
       setRows([]);
       return;
@@ -40,8 +51,8 @@ export default function DrivePage() {
   }, []);
 
   useEffect(() => {
-    if (status === "authenticated") void load(parentId);
-  }, [status, parentId, load]);
+    if (status === "authenticated") void load(parentId, debouncedQ);
+  }, [status, parentId, debouncedQ, load]);
 
   function enter(id: string) {
     setParentId(id);
@@ -58,8 +69,7 @@ export default function DrivePage() {
       body: JSON.stringify({ name: name.trim(), parentId, isFolder: true }),
     });
     setBusy(false);
-    if (parentId) void load(parentId);
-    else void load(null);
+    void load(parentId, debouncedQ);
     refreshStats();
   }
 
@@ -67,12 +77,12 @@ export default function DrivePage() {
     setBusy(true);
     await fetch(`/api/files/${id}`, { method: "DELETE" });
     setBusy(false);
-    void load(parentId);
+    void load(parentId, debouncedQ);
     refreshStats();
   }
 
   function onUploaded() {
-    void load(parentId);
+    void load(parentId, debouncedQ);
     refreshStats();
   }
 
@@ -88,13 +98,27 @@ export default function DrivePage() {
       </div>
       <div className="pl-[248px]">
         <div className="fixed top-0 left-[248px] right-0 z-20">
-          <Topbar onNewFolder={createFolder} canCreate={status === "authenticated"} busy={busy} />
+          <Topbar
+            onNewFolder={createFolder}
+            canCreate={status === "authenticated"}
+            busy={busy}
+            search={search}
+            onSearchChange={setSearch}
+          />
         </div>
         <main className="pt-[72px] px-8 pb-16">
           <div className="max-w-[1100px] mx-auto">
             <UploadDropzone parentId={parentId} onUploaded={onUploaded} />
 
-            <h2 className="mt-10 mb-3 text-[13px] font-medium text-ink-600">文件</h2>
+            {debouncedQ && (
+              <div className="mt-4 text-[12px] text-ink-400">
+                正在全局搜索：“{debouncedQ}”
+              </div>
+            )}
+
+            <h2 className="mt-10 mb-3 text-[13px] font-medium text-ink-600">
+              {debouncedQ ? "搜索结果" : "文件"}
+            </h2>
 
             <div className="rounded-lg border border-hairline bg-white overflow-hidden">
               <div className="grid grid-cols-[1fr_110px_130px_128px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
@@ -114,7 +138,7 @@ export default function DrivePage() {
 
               {rows !== null && rows.length === 0 && (
                 <div className="px-4 py-16 text-center text-[13px] text-ink-400">
-                  空目录
+                  {debouncedQ ? "没有匹配的文件" : "空目录"}
                 </div>
               )}
 
