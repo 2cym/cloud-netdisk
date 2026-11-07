@@ -7,7 +7,12 @@ import { motion } from "framer-motion";
 import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { useMaterial, type Material } from "@/lib/material";
-import { useWallpaper, type WallpaperMode } from "@/lib/wallpaper";
+import {
+  useWallpaper,
+  REMOTE_SOURCES,
+  sourceOf,
+  type WallpaperMode,
+} from "@/lib/wallpaper";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { cn } from "@/lib/utils";
 
@@ -31,8 +36,7 @@ const WALLPAPER_MODES: {
   desc: string;
 }[] = [
   { key: "none", label: "无壁纸", desc: "纯色背景，最简洁" },
-  { key: "bing", label: "必应每日", desc: "自动拉取必应每日壁纸" },
-  { key: "random", label: "随机每日", desc: "随机图库壁纸，可随时换一张" },
+  ...REMOTE_SOURCES.map((s) => ({ key: s.id as WallpaperMode, label: s.label, desc: s.desc })),
   { key: "custom", label: "自定义上传", desc: "上传你自己的壁纸图片" },
 ];
 
@@ -44,11 +48,9 @@ export default function SettingsPage() {
     setMode: setWpMode,
     uploadCustom,
     uploading,
-    bingLoading,
-    bingError,
-    refreshRandom,
-    randomLoading,
-    randomError,
+    loading: wpLoading,
+    error: wpError,
+    refresh,
   } = useWallpaper();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -124,50 +126,56 @@ export default function SettingsPage() {
                 选择全局背景壁纸。配合液态玻璃材质，壁纸细节会透过玻璃表面产生折射效果。
               </p>
               <div className="grid grid-cols-2 gap-3">
-                {WALLPAPER_MODES.map((w) => (
-                  <WallpaperCard
-                    key={w.key}
-                    label={w.label}
-                    desc={w.desc}
-                    active={wpMode === w.key}
-                    loading={w.key === "bing" ? bingLoading : w.key === "random" ? randomLoading : false}
-                    extra={
-                      w.key === "random" ? (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void refreshRandom();
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
+                {WALLPAPER_MODES.map((w) => {
+                  const src =
+                    w.key !== "none" && w.key !== "custom"
+                      ? sourceOf(w.key as (typeof REMOTE_SOURCES)[number]["id"])
+                      : null;
+                  return (
+                    <WallpaperCard
+                      key={w.key}
+                      label={w.label}
+                      desc={w.desc}
+                      active={wpMode === w.key}
+                      loading={wpMode === w.key && wpLoading}
+                      extra={
+                        src?.refreshable && wpMode === w.key ? (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
                               e.stopPropagation();
-                              void refreshRandom();
-                            }
-                          }}
-                          className="mt-2 inline-flex h-7 items-center gap-1 rounded-md border border-hairline px-2 text-[12px] text-ink-600 hover:bg-ink-50 transition"
-                        >
-                          <RefreshCw className="size-3" strokeWidth={1.8} />
-                          换一张
-                        </span>
-                      ) : undefined
-                    }
-                    onClick={() => setWpMode(w.key)}
-                  />
-                ))}
+                              void refresh(w.key);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.stopPropagation();
+                                void refresh(w.key);
+                              }
+                            }}
+                            className="mt-2 inline-flex h-7 items-center gap-1 rounded-md border border-hairline px-2 text-[12px] text-ink-600 hover:bg-ink-50 transition"
+                          >
+                            <RefreshCw className="size-3" strokeWidth={1.8} />
+                            换一张
+                          </span>
+                        ) : undefined
+                      }
+                      onClick={() => setWpMode(w.key)}
+                    />
+                  );
+                })}
               </div>
 
-              {/* 必应拉取状态 */}
-              {wpMode === "bing" && bingLoading && (
+              {/* 当前壁纸源拉取状态 */}
+              {wpMode !== "none" && wpMode !== "custom" && wpLoading && (
                 <p className="mt-3 text-[12px] text-ink-400 inline-flex items-center gap-1.5">
                   <Loader2 className="size-3.5 animate-spin" strokeWidth={1.8} />
-                  正在拉取必应每日壁纸…
+                  正在拉取壁纸…
                 </p>
               )}
-              {wpMode === "bing" && bingError && (
+              {wpMode !== "none" && wpMode !== "custom" && wpError && !wpLoading && (
                 <p className="mt-3 text-[12px] text-red-500">
-                  必应壁纸拉取失败：{bingError}（已切换为默认壁纸，稍后重试）
+                  {wpError}（已切换为默认壁纸，可点击卡片重试）
                 </p>
               )}
 
