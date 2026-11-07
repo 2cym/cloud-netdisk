@@ -5,7 +5,7 @@ import { requirePermission } from "@/lib/authz";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const authz = await requirePermission("manage_nodes");
+  const authz = await requirePermission("manage_nodes_read");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
   const rows = await db
@@ -33,8 +33,13 @@ function maskKey(key: string) {
   return `${key.slice(0, 4)}****${key.slice(-2)}`;
 }
 
+const B2_DEFAULTS = {
+  endpoint: "https://s3.us-west-004.backblazeb2.com",
+  region: "us-west-004",
+};
+
 export async function POST(req: Request) {
-  const authz = await requirePermission("manage_nodes");
+  const authz = await requirePermission("manage_nodes_write");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
   const body = (await req.json().catch(() => null)) as {
@@ -46,19 +51,31 @@ export async function POST(req: Request) {
     bucketName?: string;
   } | null;
 
-  if (!body?.name || !body?.endpoint || !body?.accessKey || !body?.secretKey || !body?.bucketName) {
+  if (!body?.accessKey || !body?.secretKey) {
     return NextResponse.json({ error: "missing_fields" }, { status: 400 });
   }
+
+  // 缺省兜底：Endpoint / Region / Bucket / 名称未填时自动补全为 B2 默认值
+  const accessKey = body.accessKey.trim();
+  const secretKey = body.secretKey;
+  const endpoint = (body.endpoint?.trim() || B2_DEFAULTS.endpoint).replace(/\/+$/, "");
+  const region = body.region?.trim() || B2_DEFAULTS.region;
+  const bucketName =
+    body.bucketName?.trim() ||
+    authz.ctx.e.B2_BUCKET_NAME ||
+    process.env.B2_BUCKET_NAME ||
+    "";
+  const name = body.name?.trim() || `B2-节点-${Date.now()}`;
 
   const id = crypto.randomUUID();
   await db.insert(storageNodes).values({
     id,
-    name: body.name.trim(),
-    endpoint: body.endpoint.trim().replace(/\/+$/, ""),
-    region: (body.region || "us-west-004").trim(),
-    accessKey: body.accessKey.trim(),
-    secretKey: body.secretKey,
-    bucketName: body.bucketName.trim(),
+    name,
+    endpoint,
+    region,
+    accessKey,
+    secretKey,
+    bucketName,
     isActive: true,
   });
 

@@ -8,7 +8,7 @@ import { parsePermissions } from "@/lib/permissions";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const authz = await requirePermission("manage_users");
+  const authz = await requirePermission("manage_users_read");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 

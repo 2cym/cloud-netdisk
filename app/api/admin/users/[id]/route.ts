@@ -14,7 +14,7 @@ export async function POST(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requirePermission("manage_users");
+  const authz = await requirePermission("manage_users_write");
   if (!authz.ok) return authz.response;
   const { db, userId } = authz.ctx;
 

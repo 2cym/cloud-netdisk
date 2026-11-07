@@ -9,7 +9,7 @@ export async function POST(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requirePermission("manage_nodes");
+  const authz = await requirePermission("manage_nodes_write");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 
@@ -42,7 +42,7 @@ export async function DELETE(
   _req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requirePermission("manage_nodes");
+  const authz = await requirePermission("manage_nodes_write");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 

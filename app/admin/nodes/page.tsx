@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
+import { ChevronDown, ShieldCheck } from "lucide-react";
+import { hasPermission } from "@/lib/permissions";
 
 type NodeItem = {
   id: string;
@@ -13,10 +16,16 @@ type NodeItem = {
   isActive: boolean;
 };
 
+// B2 默认值：endpoint/region 前端预填展示，bucketName 留空由后端从环境变量补全
+const B2_DEFAULTS = {
+  endpoint: "https://s3.us-west-004.backblazeb2.com",
+  region: "us-west-004",
+};
+
 const EMPTY_FORM = {
   name: "",
-  endpoint: "",
-  region: "us-west-004",
+  endpoint: B2_DEFAULTS.endpoint,
+  region: B2_DEFAULTS.region,
   bucketName: "",
   accessKey: "",
   secretKey: "",
@@ -24,15 +33,26 @@ const EMPTY_FORM = {
 
 const ERROR_TEXT: Record<string, string> = {
   node_in_use: "该节点仍有文件或上传会话引用，禁止删除（请先停用并迁移数据）",
-  missing_fields: "请填写完整的节点信息",
+  missing_fields: "请填写 Access Key ID 和 Secret Access Key",
   not_found: "节点不存在",
   forbidden: "无权限",
   unauthorized: "登录状态已失效，请重新登录",
 };
 
 export default function AdminNodesPage() {
+  const { data: sessionData } = useSession();
+  // 只读模式：无 manage_nodes_write 时隐藏添加表单与操作按钮（服务端同样强制校验）
+  const canWrite = hasPermission(
+    {
+      email: sessionData?.user?.email,
+      role: sessionData?.user?.role,
+      permissions: sessionData?.user?.permissions,
+    },
+    "manage_nodes_write",
+  );
   const [rows, setRows] = useState<NodeItem[] | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -52,7 +72,7 @@ export default function AdminNodesPage() {
   }, [load]);
 
   async function addNode() {
-    if (!form.name || !form.endpoint || !form.bucketName || !form.accessKey || !form.secretKey) {
+    if (!form.accessKey || !form.secretKey) {
       setMessage(ERROR_TEXT.missing_fields);
       return;
     }
@@ -61,7 +81,14 @@ export default function AdminNodesPage() {
     const res = await fetch("/api/admin/nodes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({
+        ...form,
+        // 名称留空由后端自动生成；endpoint/region/bucketName 留空由后端补 B2 默认值
+        name: form.name.trim(),
+        endpoint: form.endpoint.trim(),
+        region: form.region.trim(),
+        bucketName: form.bucketName.trim(),
+      }),
     });
     setBusy(false);
     if (!res.ok) {
@@ -120,70 +147,102 @@ export default function AdminNodesPage() {
           {message}
         </div>
       )}
-
-      {/* 添加节点表单 */}
-      <div className="rounded-2xl border border-hairline bg-white p-4 mb-6 max-w-[560px]">
-        <div className="text-[13px] font-medium text-ink-700 mb-3">添加节点</div>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="col-span-1 block">
-            <span className="text-[12px] text-ink-500">节点名称</span>
-            <input
-              className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-          </label>
-          <label className="col-span-1 block">
-            <span className="text-[12px] text-ink-500">Endpoint</span>
-            <input
-              className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
-              value={form.endpoint}
-              onChange={(e) => setForm({ ...form, endpoint: e.target.value })}
-              placeholder="https://s3.example.com"
-            />
-          </label>
-          <label className="col-span-1 block">
-            <span className="text-[12px] text-ink-500">Region</span>
-            <input
-              className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
-              value={form.region}
-              onChange={(e) => setForm({ ...form, region: e.target.value })}
-            />
-          </label>
-          <label className="col-span-1 block">
-            <span className="text-[12px] text-ink-500">Bucket Name</span>
-            <input
-              className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
-              value={form.bucketName}
-              onChange={(e) => setForm({ ...form, bucketName: e.target.value })}
-            />
-          </label>
-          <label className="col-span-1 block">
-            <span className="text-[12px] text-ink-500">Access Key ID</span>
-            <input
-              className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
-              value={form.accessKey}
-              onChange={(e) => setForm({ ...form, accessKey: e.target.value })}
-            />
-          </label>
-          <label className="col-span-1 block">
-            <span className="text-[12px] text-ink-500">Secret Access Key</span>
-            <input
-              type="password"
-              className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
-              value={form.secretKey}
-              onChange={(e) => setForm({ ...form, secretKey: e.target.value })}
-            />
-          </label>
+      {!canWrite && (
+        <div className="mb-3 rounded-md border border-hairline bg-white px-3 h-9 inline-flex items-center gap-1.5 text-[12px] text-ink-500">
+          <ShieldCheck className="size-3.5" strokeWidth={1.8} />
+          当前为只读权限，操作已隐藏
         </div>
-        <button
-          onClick={addNode}
-          disabled={busy}
-          className="mt-3 h-8 px-4 rounded-md bg-ink-900 text-white text-[13px] hover:bg-ink-800 transition disabled:opacity-40"
-        >
-          {busy ? "添加中…" : "添加节点"}
-        </button>
-      </div>
+      )}
+
+      {/* 添加节点表单（仅读写权限可见） */}
+      {canWrite && (
+        <div className="rounded-2xl border border-hairline bg-white p-4 mb-6 max-w-[560px]">
+          <div className="text-[13px] font-medium text-ink-700 mb-1">添加节点</div>
+          <div className="text-[12px] text-ink-400 mb-3">
+            默认使用 B2 节点，系统会自动填充 Endpoint 和 Region，只需填入密钥即可。
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="col-span-2 block">
+              <span className="text-[12px] text-ink-500">节点名称（可选）</span>
+              <input
+                className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="留空自动生成，如 B2-节点-1717000000000"
+              />
+            </label>
+            <label className="col-span-1 block">
+              <span className="text-[12px] text-ink-500">Access Key ID</span>
+              <input
+                className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                value={form.accessKey}
+                onChange={(e) => setForm({ ...form, accessKey: e.target.value })}
+              />
+            </label>
+            <label className="col-span-1 block">
+              <span className="text-[12px] text-ink-500">Secret Access Key</span>
+              <input
+                type="password"
+                className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                value={form.secretKey}
+                onChange={(e) => setForm({ ...form, secretKey: e.target.value })}
+              />
+            </label>
+          </div>
+
+          {/* 高级选项：自定义 Endpoint / Region / Bucket */}
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="mt-3 inline-flex items-center gap-1 text-[12px] text-ink-500 hover:text-ink-700 transition"
+          >
+            <ChevronDown
+              className={`size-3.5 transition-transform ${advancedOpen ? "rotate-180" : ""}`}
+              strokeWidth={1.8}
+            />
+            高级选项（自定义 Endpoint / Region / Bucket）
+          </button>
+          {advancedOpen && (
+            <div className="mt-2 grid grid-cols-2 gap-3 rounded-lg border border-dashed border-hairline bg-ink-50/50 p-3">
+              <label className="col-span-1 block">
+                <span className="text-[12px] text-ink-500">Endpoint</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
+                  value={form.endpoint}
+                  onChange={(e) => setForm({ ...form, endpoint: e.target.value })}
+                  placeholder={B2_DEFAULTS.endpoint}
+                />
+              </label>
+              <label className="col-span-1 block">
+                <span className="text-[12px] text-ink-500">Region</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
+                  value={form.region}
+                  onChange={(e) => setForm({ ...form, region: e.target.value })}
+                  placeholder={B2_DEFAULTS.region}
+                />
+              </label>
+              <label className="col-span-2 block">
+                <span className="text-[12px] text-ink-500">Bucket Name</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
+                  value={form.bucketName}
+                  onChange={(e) => setForm({ ...form, bucketName: e.target.value })}
+                  placeholder="留空自动使用系统默认 B2 桶"
+                />
+              </label>
+            </div>
+          )}
+
+          <button
+            onClick={addNode}
+            disabled={busy}
+            className="mt-3 h-8 px-4 rounded-md bg-ink-900 text-white text-[13px] hover:bg-ink-800 transition disabled:opacity-40"
+          >
+            {busy ? "添加中…" : "添加节点"}
+          </button>
+        </div>
+      )}
 
       {/* 节点列表 */}
       <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
@@ -230,20 +289,26 @@ export default function AdminNodesPage() {
                   )}
                 </span>
                 <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => toggleActive(n)}
-                    disabled={busyId === n.id}
-                    className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
-                  >
-                    {n.isActive ? "停用" : "启用"}
-                  </button>
-                  <button
-                    onClick={() => removeNode(n)}
-                    disabled={busyId === n.id}
-                    className="h-7 px-2 rounded-md text-[12px] border border-red-200 text-red-600 hover:bg-red-50 transition disabled:opacity-40"
-                  >
-                    删除
-                  </button>
+                  {canWrite ? (
+                    <>
+                      <button
+                        onClick={() => toggleActive(n)}
+                        disabled={busyId === n.id}
+                        className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
+                      >
+                        {n.isActive ? "停用" : "启用"}
+                      </button>
+                      <button
+                        onClick={() => removeNode(n)}
+                        disabled={busyId === n.id}
+                        className="h-7 px-2 rounded-md text-[12px] border border-red-200 text-red-600 hover:bg-red-50 transition disabled:opacity-40"
+                      >
+                        删除
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[12px] text-ink-300">—</span>
+                  )}
                 </div>
               </div>
             ))}

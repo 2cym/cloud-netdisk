@@ -8,12 +8,13 @@ import { ArrowLeft, Loader2, Share2, ShieldCheck, Server, Users } from "lucide-r
 import { cn } from "@/lib/utils";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
-import { parsePermissions, type Permission } from "@/lib/permissions";
+import { hasPermission, type Permission } from "@/lib/permissions";
 
-const MENUS: { href: string; label: string; icon: typeof Users; permission: Permission }[] = [
-  { href: "/admin/users", label: "人员管理", icon: Users, permission: "manage_users" },
-  { href: "/admin/nodes", label: "存储节点", icon: Server, permission: "manage_nodes" },
-  { href: "/admin/shares", label: "全站分享", icon: Share2, permission: "manage_shares" },
+const MENUS: { href: string; label: string; icon: typeof Users; permission: Permission | null }[] = [
+  { href: "/admin/users", label: "人员管理", icon: Users, permission: "manage_users_read" },
+  { href: "/admin/nodes", label: "存储节点", icon: Server, permission: "manage_nodes_read" },
+  // 全站分享：仅主管理员（不走权限数组）
+  { href: "/admin/shares", label: "全站分享", icon: Share2, permission: null },
 ];
 
 export default function AdminLayout({
@@ -27,10 +28,16 @@ export default function AdminLayout({
   const role = data?.user?.role;
   const glassRef = useGlassSurface(16);
 
-  // 细粒度权限：主管理员全通；permissions 为空数组 = 旧版管理员默认全权限
-  const perms = parsePermissions(data?.user?.permissions);
-  const can = (p: Permission) =>
-    isMainAdmin(data?.user?.email) || perms.length === 0 || perms.includes(p);
+  // 细粒度权限：主管理员全通；permission=null 的菜单（全站分享）仅主管理员可见；
+  // hasPermission 内含 write→read 隐含与旧版空数组兼容
+  const mainAdmin = isMainAdmin(data?.user?.email);
+  const sessUser = {
+    email: data?.user?.email,
+    role: data?.user?.role,
+    permissions: data?.user?.permissions,
+  };
+  const can = (p: Permission | null) =>
+    p === null ? mainAdmin : hasPermission(sessUser, p);
   const menus = MENUS.filter((m) => can(m.permission));
 
   // 未登录：回登录页（middleware 已挡一层，这里兜底客户端跳转）

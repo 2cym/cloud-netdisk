@@ -1,12 +1,29 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { files, shares, users } from "@/drizzle/schema";
-import { requirePermission } from "@/lib/authz";
+import { requireAdmin } from "@/lib/authz";
+import { isMainAdmin } from "@/lib/roles";
 
 export const runtime = "nodejs";
 
+/**
+ * 全站分享管理：仅主管理员（cymcmx@outlook.com）可用。
+ * 不走 RBAC 权限数组，直接硬校验邮箱。
+ */
+async function requireMainAdmin() {
+  const authz = await requireAdmin();
+  if (!authz.ok) return authz;
+  if (!isMainAdmin(authz.ctx.email)) {
+    return {
+      ok: false as const,
+      response: NextResponse.json({ error: "super_admin_only" }, { status: 403 }),
+    };
+  }
+  return authz;
+}
+
 export async function GET() {
-  const authz = await requirePermission("manage_shares");
+  const authz = await requireMainAdmin();
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 

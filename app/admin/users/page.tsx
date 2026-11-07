@@ -6,7 +6,14 @@ import { motion } from "framer-motion";
 import { Loader2, ShieldCheck, X } from "lucide-react";
 import { cn, formatBytes } from "@/lib/utils";
 import { isMainAdmin } from "@/lib/roles";
-import { PERMISSIONS, PERMISSION_LABELS, type Permission } from "@/lib/permissions";
+import {
+  PERMISSION_MODULES,
+  hasPermission,
+  moduleLevel,
+  type ModuleKey,
+  type ModuleLevel,
+  type Permission,
+} from "@/lib/permissions";
 
 type AdminUser = {
   id: string;
@@ -36,6 +43,15 @@ const ERROR_TEXT: Record<string, string> = {
 export default function AdminUsersPage() {
   const { data: sessionData } = useSession();
   const isMainAdminMe = isMainAdmin(sessionData?.user?.email);
+  // 只读模式：无 manage_users_write 时隐藏一切操作按钮（服务端同样强制校验）
+  const canWrite = hasPermission(
+    {
+      email: sessionData?.user?.email,
+      role: sessionData?.user?.role,
+      permissions: sessionData?.user?.permissions,
+    },
+    "manage_users_write",
+  );
   const [rows, setRows] = useState<AdminUser[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -44,9 +60,13 @@ export default function AdminUsersPage() {
   const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null);
   const [quotaGb, setQuotaGb] = useState("");
   const [quotaBusy, setQuotaBusy] = useState(false);
-  // 权限设置弹窗（仅主管理员）
+  // 权限设置弹窗（仅主管理员）：按模块 无/只读/读写 + 壁纸独立开关
   const [permTarget, setPermTarget] = useState<AdminUser | null>(null);
-  const [permSelected, setPermSelected] = useState<Permission[]>([]);
+  const [permLevels, setPermLevels] = useState<Record<ModuleKey, ModuleLevel>>({
+    users: "none",
+    nodes: "none",
+  });
+  const [permWallpaper, setPermWallpaper] = useState(false);
   const [permBusy, setPermBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -115,16 +135,28 @@ export default function AdminUsersPage() {
 
   function openPerm(u: AdminUser) {
     setPermTarget(u);
-    setPermSelected(u.permissions);
+    const levels = {} as Record<ModuleKey, ModuleLevel>;
+    for (const mod of PERMISSION_MODULES) {
+      levels[mod.key] = moduleLevel(u.permissions, mod);
+    }
+    setPermLevels(levels);
+    setPermWallpaper(u.permissions.includes("use_custom_wallpaper"));
   }
 
   async function savePerm() {
     if (!permTarget) return;
+    const next: Permission[] = [];
+    for (const mod of PERMISSION_MODULES) {
+      const lv = permLevels[mod.key];
+      if (lv === "read" || lv === "write") next.push(mod.read);
+      if (lv === "write") next.push(mod.write);
+    }
+    if (permWallpaper) next.push("use_custom_wallpaper");
     setPermBusy(true);
     const res = await fetch(`/api/admin/users/${permTarget.id}/permissions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ permissions: permSelected }),
+      body: JSON.stringify({ permissions: next }),
     });
     setPermBusy(false);
     if (!res.ok) {
@@ -146,6 +178,12 @@ export default function AdminUsersPage() {
       {message && (
         <div className="mb-3 rounded-md border border-hairline bg-white px-3 h-9 inline-flex items-center text-[12px] text-ink-600">
           {message}
+        </div>
+      )}
+      {!canWrite && (
+        <div className="mb-3 rounded-md border border-hairline bg-white px-3 h-9 inline-flex items-center gap-1.5 text-[12px] text-ink-500">
+          <ShieldCheck className="size-3.5" strokeWidth={1.8} />
+          当前为只读权限，操作已隐藏
         </div>
       )}
 
@@ -219,8 +257,10 @@ export default function AdminUsersPage() {
                   </span>
 
                   <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => run(u, isAdmin ? "demote" : "promote")}
+                    {canWrite && (
+                      <>
+                        <button
+                          onClick={() => run(u, isAdmin ? "demote" : "promote")}
                       disabled={busyId === u.id || locked}
                       title={locked ? "主管理员不可降级" : undefined}
                       className="h-7 px-2 rounded-md text-[12px] border transition disabled:opacity-40 disabled:cursor-not-allowed border-hairline text-ink-600 hover:bg-ink-50"
@@ -256,6 +296,8 @@ export default function AdminUsersPage() {
                       >
                         权限
                       </button>
+                    )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -338,31 +380,58 @@ export default function AdminUsersPage() {
                 <X className="size-4" strokeWidth={1.8} />
               </button>
             </div>
-            <div className="space-y-2">
-              {PERMISSIONS.map((p) => (
-                <label
-                  key={p}
-                  className="flex items-center gap-2.5 h-9 px-3 rounded-md border border-hairline bg-white cursor-pointer"
+            <div className="space-y-3">
+              {PERMISSION_MODULES.map((mod) => (
+                <div
+                  key={mod.key}
+                  className="px-3 py-2.5 rounded-md border border-hairline bg-white"
                 >
-                  <input
-                    type="checkbox"
-                    checked={permSelected.includes(p)}
-                    onChange={(e) =>
-                      setPermSelected((prev) =>
-                        e.target.checked
-                          ? [...prev, p]
-                          : prev.filter((x) => x !== p),
-                      )
-                    }
-                    className="size-3.5 accent-ink-900"
-                  />
-                  <span className="text-[13px] text-ink-700">{PERMISSION_LABELS[p]}</span>
-                  <span className="ml-auto text-[11px] text-ink-400">{p}</span>
-                </label>
+                  <div className="text-[13px] font-medium text-ink-900 mb-2">
+                    {mod.label}
+                  </div>
+                  <div className="flex gap-4">
+                    {(
+                      [
+                        ["none", "无权限"],
+                        ["read", "只读"],
+                        ["write", "读写"],
+                      ] as [ModuleLevel, string][]
+                    ).map(([lv, label]) => (
+                      <label
+                        key={lv}
+                        className="inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <input
+                          type="radio"
+                          name={`perm-${mod.key}`}
+                          checked={permLevels[mod.key] === lv}
+                          onChange={() =>
+                            setPermLevels((prev) => ({ ...prev, [mod.key]: lv }))
+                          }
+                          className="size-3.5 accent-ink-900"
+                        />
+                        <span className="text-[12px] text-ink-600">{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
               ))}
+              <label className="flex items-center gap-2.5 h-9 px-3 rounded-md border border-hairline bg-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={permWallpaper}
+                  onChange={(e) => setPermWallpaper(e.target.checked)}
+                  className="size-3.5 accent-ink-900"
+                />
+                <span className="text-[13px] text-ink-700">自定义壁纸权限</span>
+                <span className="ml-auto text-[11px] text-ink-400">
+                  use_custom_wallpaper
+                </span>
+              </label>
             </div>
             <p className="mt-3 text-[11px] text-ink-400">
-              留空 = 旧版默认全权限（仅 admin 角色）；改动需目标用户重新登录后生效。
+              全站分享已改为主管理员专属，不在此分配；权限留空 = 旧版默认全权限（仅
+              admin 角色）。改动需目标用户重新登录后生效。
             </p>
             <div className="flex gap-2 mt-4">
               <button

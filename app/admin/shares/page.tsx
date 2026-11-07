@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { formatBytes, formatDate } from "@/lib/utils";
+import { isMainAdmin } from "@/lib/roles";
 
 type AdminShare = {
   id: string;
@@ -16,10 +19,15 @@ type AdminShare = {
 };
 
 export default function AdminSharesPage() {
+  const { data: sessionData, status: sessionStatus } = useSession();
   const [rows, setRows] = useState<AdminShare[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  // 全站分享仅主管理员：会话确认后直接 403，防止输 URL 白嫖
+  const allowed = isMainAdmin(sessionData?.user?.email);
+
   const load = useCallback(async () => {
+    if (!allowed) return;
     const res = await fetch("/api/admin/shares", { cache: "no-store" });
     if (!res.ok) {
       setRows([]);
@@ -27,7 +35,7 @@ export default function AdminSharesPage() {
     }
     const data = (await res.json()) as { shares: AdminShare[] };
     setRows(data.shares ?? []);
-  }, []);
+  }, [allowed]);
 
   useEffect(() => {
     void load();
@@ -38,6 +46,28 @@ export default function AdminSharesPage() {
     await fetch(`/api/admin/shares/${id}`, { method: "DELETE" });
     setBusyId(null);
     void load();
+  }
+
+  // 会话加载完成后仍非主管理员 → 403 面板
+  if (sessionStatus !== "loading" && !allowed) {
+    return (
+      <div className="min-h-[50vh] grid place-items-center">
+        <div className="text-center">
+          <div className="text-[16px] font-medium text-ink-900 mb-2">
+            403 · 无访问权限
+          </div>
+          <div className="text-[13px] text-ink-400 mb-4">
+            全站分享仅主管理员可查看
+          </div>
+          <Link
+            href="/drive"
+            className="text-[13px] text-ink-700 underline hover:text-ink-950"
+          >
+            返回我的网盘
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   return (

@@ -22,7 +22,7 @@ export async function GET(
   _req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requirePermission("manage_users");
+  const authz = await requirePermission("manage_users_write");
   if (!authz.ok) return authz.response;
   if (!isMainAdmin(authz.ctx.email)) {
     return NextResponse.json({ error: "super_admin_only" }, { status: 403 });
@@ -48,7 +48,7 @@ export async function POST(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requirePermission("manage_users");
+  const authz = await requirePermission("manage_users_write");
   if (!authz.ok) return authz.response;
   if (!isMainAdmin(authz.ctx.email)) {
     return NextResponse.json({ error: "super_admin_only" }, { status: 403 });

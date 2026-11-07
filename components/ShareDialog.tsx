@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Link2, Loader2, Check, Copy, Lock, X } from "lucide-react";
+import { useSession } from "next-auth/react";
 import { useGlassSurface } from "@/components/GlassWrapper";
+import { isMainAdmin } from "@/lib/roles";
 
 export function ShareDialog({
   fileId,
@@ -12,8 +14,11 @@ export function ShareDialog({
   fileId: string;
   onClose: () => void;
 }) {
+  const { data: sessionData } = useSession();
+  const isMainAdminMe = isMainAdmin(sessionData?.user?.email);
   const [url, setUrl] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [customToken, setCustomToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -25,7 +30,12 @@ export function ShareDialog({
     const res = await fetch("/api/shares", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileId, password: password.trim() || undefined }),
+      body: JSON.stringify({
+        fileId,
+        password: password.trim() || undefined,
+        // 仅主管理员可携带自定义短链（后端二次强校验）
+        customToken: isMainAdminMe && customToken.trim() ? customToken.trim() : undefined,
+      }),
     });
     const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
     setBusy(false);
@@ -79,6 +89,24 @@ export function ShareDialog({
                 className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
               />
             </label>
+            {/* 自定义短链接：仅主管理员可见 */}
+            {isMainAdminMe && (
+              <label className="block">
+                <span className="text-[12px] text-ink-500 inline-flex items-center gap-1">
+                  <Link2 className="size-3" strokeWidth={1.8} /> 自定义短链接（可选，仅主管理员）
+                </span>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  value={customToken}
+                  onChange={(e) =>
+                    setCustomToken(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
+                  }
+                  placeholder="如 my-file（小写字母/数字/横线）"
+                  className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
+                />
+              </label>
+            )}
             {error && <div className="text-[12px] text-ink-600">{error}</div>}
             <motion.button
               whileTap={{ scale: 0.98 }}

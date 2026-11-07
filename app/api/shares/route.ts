@@ -5,6 +5,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files, shares } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { hashPassword } from "@/lib/crypto";
+import { isMainAdmin } from "@/lib/roles";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,11 @@ async function resolveUser() {
   const e = env as unknown as Env;
   const { auth } = createAuth(e);
   const session = await auth();
-  return { e, userId: session?.user?.id ?? null };
+  return {
+    e,
+    userId: session?.user?.id ?? null,
+    email: session?.user?.email ?? null,
+  };
 }
 
 function genToken() {
@@ -64,15 +69,29 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const { e, userId } = await resolveUser();
+  const { e, userId, email } = await resolveUser();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const body = (await req.json().catch(() => null)) as {
     fileId?: string;
     password?: string;
+    customToken?: string;
   } | null;
   if (!body?.fileId) {
     return NextResponse.json({ error: "fileId_required" }, { status: 400 });
+  }
+
+  // 自定义短链接：仅主管理员可用，后端严格校验，防越权
+  let customToken: string | undefined;
+  if (body.customToken && String(body.customToken).trim()) {
+    if (!isMainAdmin(email)) {
+      return NextResponse.json({ error: "custom_token_forbidden" }, { status: 403 });
+    }
+    const t = String(body.customToken).trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,31}$/.test(t)) {
+      return NextResponse.json({ error: "invalid_token_format" }, { status: 400 });
+    }
+    customToken = t;
   }
 
   const db = getDb(e);
@@ -101,8 +120,8 @@ export async function POST(req: Request) {
     });
   }
 
-  let token = genToken();
-  // 碰撞重试
+  let token = customToken ?? genToken();
+  // 碰撞重试（自定义短链被占用则直接 409）
   for (let i = 0; i < 5; i++) {
     const dup = await db
       .select({ id: shares.id })
@@ -110,6 +129,9 @@ export async function POST(req: Request) {
       .where(eq(shares.token, token))
       .get();
     if (!dup) break;
+    if (customToken) {
+      return NextResponse.json({ error: "token_taken" }, { status: 409 });
+    }
     token = genToken();
   }
 
