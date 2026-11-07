@@ -104,50 +104,49 @@ export default function DrivePage() {
 
   return (
     <div className="min-h-full">
-      <div className="fixed inset-y-0 left-0 w-[248px] z-30">
+      <div className="app-sidebar">
         <Sidebar />
       </div>
-      <div className="pl-[248px]">
-        <div className="fixed top-0 left-[248px] right-0 z-20">
-          <Topbar
-            onNewFolder={createFolder}
-            canCreate={status === "authenticated"}
-            busy={busy}
-            search={search}
-            onSearchChange={setSearch}
-          />
-        </div>
-        <main className="pt-[72px] px-8 pb-16">
-          <div className="max-w-[1100px] mx-auto">
-            <UploadDropzone parentId={parentId} onUploaded={onUploaded} />
+      <div className="app-topbar">
+        <Topbar
+          onNewFolder={createFolder}
+          canCreate={status === "authenticated"}
+          busy={busy}
+          search={search}
+          onSearchChange={setSearch}
+        />
+      </div>
+      <main className="app-content px-6 pb-16">
+        <div className="max-w-[1100px] mx-auto">
+          <UploadDropzone parentId={parentId} onUploaded={onUploaded} />
 
-            <div className="mt-4 flex items-center gap-2">
-              {TYPE_FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  onClick={() => setType(f.key)}
-                  className={
-                    type === f.key
-                      ? "h-7 px-3 rounded-full bg-ink-900 text-white text-[12px] transition"
-                      : "h-7 px-3 rounded-full border border-hairline text-ink-600 hover:bg-ink-50 text-[12px] transition"
-                  }
-                >
-                  {f.label}
-                </button>
-              ))}
+          <div className="mt-4 flex items-center gap-2">
+            {TYPE_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setType(f.key)}
+                className={
+                  type === f.key
+                    ? "h-7 px-3 rounded-full bg-ink-900 text-white text-[12px] transition"
+                    : "h-7 px-3 rounded-full border border-hairline text-ink-600 hover:bg-ink-50 text-[12px] transition"
+                }
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {debouncedQ && (
+            <div className="mt-4 text-[12px] text-ink-400">
+              正在全局搜索：“{debouncedQ}”
             </div>
+          )}
 
-            {debouncedQ && (
-              <div className="mt-4 text-[12px] text-ink-400">
-                正在全局搜索：“{debouncedQ}”
-              </div>
-            )}
+          <h2 className="mt-10 mb-3 text-[13px] font-medium text-ink-600">
+            {debouncedQ ? "搜索结果" : "文件"}
+          </h2>
 
-            <h2 className="mt-10 mb-3 text-[13px] font-medium text-ink-600">
-              {debouncedQ ? "搜索结果" : "文件"}
-            </h2>
-
-            <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
+          <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
               <div className="grid grid-cols-[1fr_110px_130px_128px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>
@@ -183,8 +182,7 @@ export default function DrivePage() {
               )}
             </div>
           </div>
-        </main>
-      </div>
+      </main>
     </div>
   );
 }

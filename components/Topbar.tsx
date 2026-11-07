@@ -17,12 +17,12 @@ export function Topbar({
   search: string;
   onSearchChange: (v: string) => void;
 }) {
-  const glassRef = useGlassSurface(0);
+  const glassRef = useGlassSurface(16);
   return (
     <header
       ref={glassRef}
       style={{ position: "relative", zIndex: 20 }}
-      className="glass-surface h-[72px] px-8 flex items-center gap-4 border-b border-hairline"
+      className="glass-surface h-16 px-6 flex items-center gap-4 rounded-2xl border border-hairline"
     >
       <div className="relative flex-1 max-w-[360px]">
         <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-300" strokeWidth={1.8} />

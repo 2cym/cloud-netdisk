@@ -24,7 +24,7 @@ body {
 }
 
 body {
-  @apply bg-[#fafafa] text-ink-900 antialiased dark:bg-[#0c0c0e] dark:text-ink-100;
+  @apply bg-[#f2f2f7] text-ink-900 antialiased dark:bg-[#000000] dark:text-ink-100;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   transition: background-color 0.2s ease, color 0.2s ease;
 }
@@ -50,7 +50,7 @@ html[data-wallpaper] body {
 .dark .bg-ink-50  { background-color: #262626; }
 .dark .bg-ink-100 { background-color: #333333; }
 .dark .bg-ink-800 { background-color: #d4d4d4; }
-.dark .bg-white   { background-color: #1c1c1f; }
+.dark .bg-white   { background-color: #1c1c1e; }
 
 .dark .hover\:bg-ink-50:hover  { background-color: #262626; }
 .dark .hover\:bg-ink-100:hover { background-color: #333333; }
@@ -60,96 +60,50 @@ html[data-wallpaper] body {
 /* ---------- 三种材质 ---------- */
 
 /*
- * .glass-surface 是表面元素的 opt-in 标记。
- * 外观由 <html data-material="flat|frosted|liquid"> 驱动。
+ * .glass-surface 是表面元素的 opt-in 标记（仅限：侧边栏、顶部导航栏、悬浮弹窗）。
+ * 外观由 <html data-material="flat|frosted|liquid"> 驱动；
+ * liquid 在 html[data-lg="on"]（WebGL 可用）时由 GPU 绘制，DOM 元素透明。
  */
 .glass-surface {
   background-color: var(--surface-solid);
 }
 
-[data-material="frosted"] .glass-surface {
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  background-color: var(--glass-bg);
-  border-color: var(--glass-border);
+/* ===== 毛玻璃（frosted）：iOS 悬浮风格，克制干净 =====
+ * 浅色 0.75 白 / 暗色 0.75 深灰，24px 模糊，
+ * 去掉强高光，只留极细边框与极柔和外阴影。
+ */
+[data-material="frosted"] .glass-surface,
+.glass-frosted {
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
 }
 
-/* ===== 液态玻璃：边缘曲面透镜 + 锐利高光边缘线 =====
- * 层 1 — 背景：rgba(255,255,255,0.05) 极致通透，透出后方壁纸
- * 层 2 — 模糊：blur(20px) saturate(180%)，只模糊背景，不模糊内容
- * 层 3 — 高光描边 + 厚度：border 0.2 + box-shadow 三段
- *        （顶部 0.7 强反光白线 / 底部 0.2 弱反光 / 外投影）
- * 层 4 — 曲面透镜：::before 保留 2px 边缘环（mask-composite: exclude），
- *        环上叠加 顶部曲率光晕 radial-gradient + 斜向镜面反射 linear-gradient，
- *        再用 backdrop-filter: url(#glass-lens) 让这圈边缘对壁纸产生真实位移折射
- *        （Chrome 不支持 backdrop-filter: url()，由渐变环兜底；Safari 有真折射）
- * 层 5 — ::after 鼠标追随高光
+.dark [data-material="frosted"] .glass-surface,
+.dark .glass-frosted {
+  background: rgba(30, 30, 30, 0.75);
+}
+
+/* ===== 液态玻璃（liquid）=====
+ * 强制降级：默认（WebGL 不可用 / 未检测 / 用户关闭特效）= 毛玻璃；
+ * html[data-material="liquid"][data-lg="on"] 时 DOM 元素透明 + 抬升 z-index，
+ * 玻璃本体（物理折射 + 边缘高光 + 背景模糊）由 WebGL canvas 绘制。
  */
 [data-material="liquid"] .glass-surface {
-  position: relative;
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.7),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.2),
-    0 8px 32px rgba(0, 0, 0, 0.3);
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
 }
 
-/* 边缘透镜环：曲率光晕 + 镜面反射 + 真实位移折射，2px 边缘 */
-[data-material="liquid"] .glass-surface::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 2px;
-  background:
-    radial-gradient(
-      circle at 50% -20%,
-      rgba(255, 255, 255, 0.4),
-      transparent 60%
-    ),
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.85),
-      rgba(255, 255, 255, 0.18) 35%,
-      rgba(255, 255, 255, 0.05) 55%,
-      rgba(255, 255, 255, 0.45)
-    );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  backdrop-filter: url(#glass-lens);
-  -webkit-backdrop-filter: url(#glass-lens);
-  pointer-events: none;
+.dark [data-material="liquid"] .glass-surface {
+  background: rgba(30, 30, 30, 0.75);
 }
 
-/* 鼠标追随高光 */
-[data-material="liquid"] .glass-surface::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(
-    600px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.15),
-    transparent 80%
-  );
-}
-
-/* ===== WebGL 液态玻璃接管（html[data-lg="on"] 时生效）=====
- * WebGL canvas 固定在 z-index 10，玻璃元素抬到 z-index 20 且背景透明，
- * 玻璃本体（折射 + 高光 + 模糊）全部由 GPU 绘制，CSS 不再画背景/边缘环，
- * 避免双层玻璃互相覆盖。::after 鼠标追随高光保留（在 glass 之上叠加）。
- * WebGL 不可用或未检测时（无 data-lg / data-lg="off"）回退为上面的 CSS 玻璃。
- */
+/* WebGL 接管：元素透明，玻璃在下方 canvas（z-index 10）绘制 */
 html[data-material="liquid"][data-lg="on"] .glass-surface {
   position: relative;
   z-index: 20;
@@ -160,81 +114,44 @@ html[data-material="liquid"][data-lg="on"] .glass-surface {
   -webkit-backdrop-filter: none;
 }
 
-html[data-material="liquid"][data-lg="on"] .glass-surface::before {
-  display: none;
+/* ---------- iOS 悬浮布局 ---------- */
+
+/* 侧边栏：脱离贴边，带边距的悬浮模块 */
+.app-sidebar {
+  position: fixed;
+  z-index: 30;
+  left: 16px;
+  top: 16px;
+  bottom: 16px;
+  width: 240px;
 }
 
-/* 独立类 */
-.glass-frosted {
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  background-color: var(--glass-bg);
-  border: 1px solid var(--glass-border);
+/* 顶部导航栏：悬浮于侧边栏右侧 */
+.app-topbar {
+  position: fixed;
+  z-index: 20;
+  top: 16px;
+  left: 272px;
+  right: 16px;
 }
 
-.glass-liquid {
-  position: relative;
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.7),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.2),
-    0 8px 32px rgba(0, 0, 0, 0.3);
-}
-
-.glass-liquid::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 2px;
-  background:
-    radial-gradient(
-      circle at 50% -20%,
-      rgba(255, 255, 255, 0.4),
-      transparent 60%
-    ),
-    linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.85),
-      rgba(255, 255, 255, 0.18) 35%,
-      rgba(255, 255, 255, 0.05) 55%,
-      rgba(255, 255, 255, 0.45)
-    );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  backdrop-filter: url(#glass-lens);
-  -webkit-backdrop-filter: url(#glass-lens);
-  pointer-events: none;
+/* 主内容区：为悬浮模块让位 */
+.app-content {
+  padding-left: 272px;
+  padding-top: 96px;
 }
 
 /* ---------- 壁纸与背景壳 ---------- */
 
 /* 后台等外层容器用 .app-shell，壁纸激活时透明，让壁纸透出 */
 .app-shell {
-  background-color: #f7f8fa;
+  background-color: #f2f2f7;
 }
 .dark .app-shell {
-  background-color: #0c0c0e;
+  background-color: #000000;
 }
 html[data-wallpaper] .app-shell {
   background: transparent;
-}
-
-/* 液态玻璃 + 无壁纸时给 body 一层环境渐变，避免玻璃后方是纯黑/纯白导致"黑块" */
-html[data-material="liquid"]:not([data-wallpaper]) body {
-  background: linear-gradient(135deg, #eef2f7 0%, #dde6f0 45%, #e9eef6 100%);
-}
-html.dark[data-material="liquid"]:not([data-wallpaper]) body {
-  background: linear-gradient(135deg, #141821 0%, #1c2433 45%, #171d28 100%);
 }
 
 /* ---------- 骨架屏 ---------- */

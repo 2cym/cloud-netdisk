@@ -30,7 +30,7 @@ const Ctx = createContext<WallpaperCtx | null>(null);
 
 const MODE_KEY = "cloud:wallpaper:mode";
 const CUSTOM_KEY = "cloud:wallpaper:customUrl";
-const BING_KEY = "cloud:wallpaper:bingUrl";
+const BING_KEY = "cloud:wallpaper:bingUrl:v2";
 const BING_DATE_KEY = "cloud:wallpaper:bingDate";
 const RANDOM_KEY = "cloud:wallpaper:randomUrl";
 

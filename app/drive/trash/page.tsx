@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { RotateCcw, Trash2, FileText, FolderClosed, Trash } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { SkeletonRow } from "@/components/ui/Skeleton";
+import { useGlassSurface } from "@/components/GlassWrapper";
 import { formatBytes, formatDate } from "@/lib/utils";
 
 type TrashFile = {
@@ -21,6 +22,7 @@ type TrashFile = {
 export default function TrashPage() {
   const { status } = useSession();
   const [rows, setRows] = useState<TrashFile[] | null>(null);
+  const glassRef = useGlassSurface<HTMLDivElement>(16);
 
   const load = useCallback(async () => {
     setRows(null);
@@ -54,11 +56,15 @@ export default function TrashPage() {
 
   return (
     <div className="min-h-full">
-      <div className="fixed inset-y-0 left-0 w-[248px] z-30">
+      <div className="app-sidebar">
         <Sidebar />
       </div>
-      <div className="pl-[248px]">
-        <div className="fixed top-0 left-[248px] right-0 z-20 h-[72px] px-8 flex items-center justify-between border-b border-hairline glass-surface">
+      <div className="app-topbar">
+        <div
+          ref={glassRef}
+          style={{ position: "relative", zIndex: 20 }}
+          className="h-16 px-6 flex items-center justify-between rounded-2xl border border-hairline glass-surface"
+        >
           <div className="text-[14px] font-medium text-ink-900">回收站</div>
           {rows && rows.length > 0 && (
             <motion.button
@@ -71,10 +77,11 @@ export default function TrashPage() {
             </motion.button>
           )}
         </div>
+      </div>
 
-        <main className="pt-[104px] px-8 pb-16">
-          <div className="max-w-[1100px] mx-auto">
-            <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
+      <main className="app-content px-6 pb-16">
+        <div className="max-w-[1100px] mx-auto">
+          <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
               <div className="grid grid-cols-[1fr_110px_130px_160px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>
@@ -141,8 +148,7 @@ export default function TrashPage() {
               )}
             </div>
           </div>
-        </main>
-      </div>
+      </main>
     </div>
   );
 }

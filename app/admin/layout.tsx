@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { ArrowLeft, Loader2, Share2, ShieldCheck, Server, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useGlassSurface } from "@/components/GlassWrapper";
 
 const MENUS = [
   { href: "/admin/users", label: "人员管理", icon: Users },
@@ -22,6 +23,7 @@ export default function AdminLayout({
   const router = useRouter();
   const pathname = usePathname();
   const role = data?.user?.role;
+  const glassRef = useGlassSurface(16);
 
   // 未登录：回登录页（middleware 已挡一层，这里兜底客户端跳转）
   useEffect(() => {
@@ -61,9 +63,14 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="app-shell min-h-screen flex">
-      <aside className="glass-surface w-[240px] shrink-0 border-r border-hairline flex flex-col">
-        <div className="h-[64px] px-5 flex items-center gap-2 text-[15px] font-medium text-ink-950">
+    <div className="app-shell min-h-screen">
+      <div className="app-sidebar">
+        <aside
+          ref={glassRef}
+          style={{ position: "relative", zIndex: 20 }}
+          className="glass-surface h-full flex flex-col rounded-2xl border border-hairline"
+        >
+        <div className="h-16 px-5 flex items-center gap-2 text-[15px] font-medium text-ink-950">
           <ShieldCheck className="size-5 text-ink-700" strokeWidth={1.8} />
           管理后台
         </div>
@@ -98,9 +105,10 @@ export default function AdminLayout({
             返回我的网盘
           </Link>
         </div>
-      </aside>
+        </aside>
+      </div>
 
-      <main className="flex-1 min-w-0 px-8 py-8">{children}</main>
+      <main className="app-content min-w-0 px-6 pb-8">{children}</main>
     </div>
   );
 }

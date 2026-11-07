@@ -11,20 +11,20 @@ import { useMaterial } from "@/lib/material";
 import { useWallpaper } from "@/lib/wallpaper";
 
 /**
- * 着色器参数 —— 与此前的 CSS 规格对齐：
- * - glassBlur 16：折射前先把背景模糊 ≈ 原 blur(16px)
- * - refr 3.5：物理斯涅尔折射（n=1.5），边缘透镜曲率的来源
- * - bezelWidth 20：边缘折射 + 高光带的宽度（px）
- * - specularOpacity 0.3：边缘锐利高光（库默认 0.15，按需求加强）
- * - dispStr 0.04：边缘带上的宽泛位移，增强"液体"感
- * - edgeBlur 0.9：玻璃后方内容向边缘涂抹（默认 0.85）
+ * 着色器参数 —— 边缘高光与折射清晰可见，但不过度模糊：
+ * - glassBlur 10：折射前轻度模糊背景，保留壁纸细节让折射可辨
+ * - refr 4：物理斯涅尔折射（n=1.5，3.5 为物理值，略增强边缘透镜感）
+ * - bezelWidth 22：边缘折射 + 高光带的宽度（px）
+ * - specularOpacity 0.35：边缘锐利高光（库默认 0.15，按视觉规格加强）
+ * - dispStr 0.05：边缘带上的宽泛位移，增强"液体"感
+ * - edgeBlur 0.9：玻璃后方内容向边缘涂抹（库默认 0.85）
  */
 const GLASS_PARAMS = {
-  glassBlur: 16,
-  refr: 3.5,
-  bezelWidth: 20,
-  specularOpacity: 0.3,
-  dispStr: 0.04,
+  glassBlur: 10,
+  refr: 4,
+  bezelWidth: 22,
+  specularOpacity: 0.35,
+  dispStr: 0.05,
   edgeBlur: 0.9,
 } as const;
 

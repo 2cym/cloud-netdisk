@@ -8,6 +8,7 @@ import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } fro
 import { Sidebar } from "@/components/Sidebar";
 import { useMaterial, type Material } from "@/lib/material";
 import { useWallpaper, type WallpaperMode } from "@/lib/wallpaper";
+import { useGlassSurface } from "@/components/GlassWrapper";
 import { cn } from "@/lib/utils";
 
 const MATERIALS: {
@@ -16,7 +17,7 @@ const MATERIALS: {
   desc: string;
 }[] = [
   { key: "flat", label: "极简纯色", desc: "不透明、无模糊，性能最优" },
-  { key: "frosted", label: "毛玻璃", desc: "16px 模糊，轻度透视" },
+  { key: "frosted", label: "毛玻璃", desc: "24px 模糊，iOS 悬浮风格" },
   {
     key: "liquid",
     label: "液态玻璃",
@@ -52,6 +53,8 @@ export default function SettingsPage() {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const headerGlassRef = useGlassSurface<HTMLDivElement>(16);
+  const previewGlassRef = useGlassSurface<HTMLDivElement>(16);
 
   useEffect(() => setMounted(true), []);
 
@@ -71,16 +74,21 @@ export default function SettingsPage() {
 
   return (
     <div className="min-h-full">
-      <div className="fixed inset-y-0 left-0 w-[248px] z-30">
+      <div className="app-sidebar">
         <Sidebar />
       </div>
-      <div className="pl-[248px]">
-        <div className="fixed top-0 left-[248px] right-0 z-20 h-[72px] px-8 flex items-center border-b border-hairline glass-surface">
+      <div className="app-topbar">
+        <div
+          ref={headerGlassRef}
+          style={{ position: "relative", zIndex: 20 }}
+          className="h-16 px-6 flex items-center rounded-2xl border border-hairline glass-surface"
+        >
           <div className="text-[14px] font-medium text-ink-900">设置</div>
         </div>
+      </div>
 
-        <main className="pt-[104px] px-8 pb-16">
-          <div className="max-w-[640px] mx-auto space-y-10">
+      <main className="app-content px-6 pb-16">
+        <div className="max-w-[640px] mx-auto space-y-10">
             {/* 外观模式 */}
             <section>
               <h2 className="text-[14px] font-medium text-ink-900 mb-1">外观模式</h2>
@@ -115,7 +123,7 @@ export default function SettingsPage() {
               <p className="text-[12px] text-ink-400 mb-4">
                 选择全局背景壁纸。配合液态玻璃材质，壁纸细节会透过玻璃表面产生折射效果。
               </p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 {WALLPAPER_MODES.map((w) => (
                   <WallpaperCard
                     key={w.key}
@@ -159,7 +167,7 @@ export default function SettingsPage() {
               )}
               {wpMode === "bing" && bingError && (
                 <p className="mt-3 text-[12px] text-red-500">
-                  必应壁纸拉取失败：{bingError}（已使用环境渐变兜底，稍后重试）
+                  必应壁纸拉取失败：{bingError}（已切换为默认壁纸，稍后重试）
                 </p>
               )}
 
@@ -195,7 +203,8 @@ export default function SettingsPage() {
                 材质风格
               </h2>
               <p className="text-[12px] text-ink-400 mb-4">
-                选择全局表面（侧边栏、顶栏、卡片、弹窗）的视觉材质。液态玻璃模式下，移动鼠标可见追随高光与边缘折射。
+                选择全局表面（侧边栏、顶栏、弹窗）的视觉材质。液态玻璃由 WebGL
+                绘制物理折射，浏览器不支持时自动降级为毛玻璃。
               </p>
               <div className="grid grid-cols-3 gap-3">
                 {MATERIALS.map((m) => (
@@ -217,7 +226,11 @@ export default function SettingsPage() {
               <p className="text-[12px] text-ink-400 mb-4">
                 下方面板的样式随当前材质与壁纸实时变化。
               </p>
-              <div className="glass-surface rounded-xl border border-hairline p-6">
+              <div
+                ref={previewGlassRef}
+                style={{ position: "relative", zIndex: 20 }}
+                className="glass-surface rounded-2xl border border-hairline p-6"
+              >
                 <div className="flex items-center gap-3 mb-3">
                   <div className="size-10 rounded-lg bg-ink-50 grid place-items-center">
                     <Image className="size-5 text-ink-500" strokeWidth={1.6} />
@@ -229,7 +242,8 @@ export default function SettingsPage() {
                       {wpMode !== "none" && " · 有壁纸"}
                     </div>
                     <div className="text-[12px] text-ink-400">
-                      移动鼠标到本面板上可查看液态玻璃折射与高光效果
+                      本面板实时预览当前材质：毛玻璃为 24px 模糊悬浮，液态玻璃为
+                      WebGL 边缘折射（不支持时降级为毛玻璃）
                     </div>
                   </div>
                 </div>
@@ -239,8 +253,7 @@ export default function SettingsPage() {
               </div>
             </section>
           </div>
-        </main>
-      </div>
+      </main>
     </div>
   );
 }
@@ -260,7 +273,7 @@ function ThemeCard({
     <button
       onClick={onClick}
       className={cn(
-        "glass-surface rounded-lg border p-4 flex flex-col items-center gap-2 transition",
+        "rounded-2xl border bg-white p-4 flex flex-col items-center gap-2 transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -292,7 +305,7 @@ function WallpaperCard({
     <button
       onClick={onClick}
       className={cn(
-        "glass-surface rounded-lg border p-4 text-left transition",
+        "rounded-2xl border bg-white p-4 text-left transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -330,7 +343,7 @@ function MaterialCard({
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
       className={cn(
-        "glass-surface rounded-lg border p-4 text-left transition",
+        "rounded-2xl border bg-white p-4 text-left transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",

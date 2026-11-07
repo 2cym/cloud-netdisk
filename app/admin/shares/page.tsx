@@ -43,7 +43,7 @@ export default function AdminSharesPage() {
   return (
     <>
       <div className="text-[14px] font-medium text-ink-900 mb-4">全站分享</div>
-      <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
+      <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
         <div className="grid grid-cols-[1fr_1fr_100px_110px_120px_100px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>文件</span>
           <span>分享人</span>

@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { FileText, Link2, X, Lock } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { SkeletonRow } from "@/components/ui/Skeleton";
+import { useGlassSurface } from "@/components/GlassWrapper";
 import { formatBytes, formatDate } from "@/lib/utils";
 
 type ShareRecord = {
@@ -24,6 +25,7 @@ export default function SharesPage() {
   const { status } = useSession();
   const [rows, setRows] = useState<ShareRecord[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const glassRef = useGlassSurface<HTMLDivElement>(16);
 
   const load = useCallback(async () => {
     setRows(null);
@@ -54,17 +56,22 @@ export default function SharesPage() {
 
   return (
     <div className="min-h-full">
-      <div className="fixed inset-y-0 left-0 w-[248px] z-30">
+      <div className="app-sidebar">
         <Sidebar />
       </div>
-      <div className="pl-[248px]">
-        <div className="fixed top-0 left-[248px] right-0 z-20 h-[72px] px-8 flex items-center justify-between border-b border-hairline glass-surface">
+      <div className="app-topbar">
+        <div
+          ref={glassRef}
+          style={{ position: "relative", zIndex: 20 }}
+          className="h-16 px-6 flex items-center justify-between rounded-2xl border border-hairline glass-surface"
+        >
           <div className="text-[14px] font-medium text-ink-900">我的分享</div>
         </div>
+      </div>
 
-        <main className="pt-[104px] px-8 pb-16">
-          <div className="max-w-[1100px] mx-auto">
-            <div className="rounded-lg border border-hairline glass-surface overflow-hidden">
+      <main className="app-content px-6 pb-16">
+        <div className="max-w-[1100px] mx-auto">
+          <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
               <div className="grid grid-cols-[1fr_110px_90px_150px_120px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>文件</span>
                 <span>大小</span>
@@ -140,8 +147,7 @@ export default function SharesPage() {
               )}
             </div>
           </div>
-        </main>
-      </div>
+      </main>
     </div>
   );
 }
