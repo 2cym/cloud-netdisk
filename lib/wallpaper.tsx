@@ -8,6 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useSession } from "next-auth/react";
+import { isMainAdmin } from "@/lib/roles";
 
 export type WallpaperMode = "none" | "bing" | "random" | "picsum" | "dongman" | "custom";
 
@@ -32,8 +34,8 @@ export const REMOTE_SOURCES: RemoteSource[] = [
   },
   {
     id: "random",
-    label: "随机风景",
-    desc: "随机风景图库，可随时换一张",
+    label: "极简随机",
+    desc: "精选极简高清摄影，可随时换一张",
     daily: false,
     refreshable: true,
   },
@@ -47,7 +49,7 @@ export const REMOTE_SOURCES: RemoteSource[] = [
   {
     id: "dongman",
     label: "二次元",
-    desc: "动漫壁纸源，可随时换一张",
+    desc: "动漫壁纸源，仅主管理员可用",
     daily: false,
     refreshable: true,
   },
@@ -120,6 +122,7 @@ function readStoredUrls(): Record<string, string> {
 }
 
 export function WallpaperProvider({ children }: { children: ReactNode }) {
+  const { data: session, status: sessionStatus } = useSession();
   const [mode, setModeState] = useState<WallpaperMode>("none");
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [customUrl, setCustomUrlState] = useState<string | null>(null);
@@ -198,6 +201,14 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
     setModeState(m);
     localStorage.setItem(MODE_KEY, m);
   }, []);
+
+  // 二次元源仅主管理员可用：非主管理员的账号（含曾选过该源的用户）强制复位为无壁纸
+  useEffect(() => {
+    if (sessionStatus !== "authenticated") return;
+    if (mode === "dongman" && !isMainAdmin(session?.user?.email)) {
+      setMode("none");
+    }
+  }, [sessionStatus, session, mode, setMode]);
 
   const setCustomUrl = useCallback((url: string) => {
     setCustomUrlState(url);

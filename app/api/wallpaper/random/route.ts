@@ -1,45 +1,40 @@
 export const runtime = "nodejs";
+
 import { NextResponse } from "next/server";
 
-// 随机壁纸源：dujin 图库，302 重定向到真实图片地址
-const SOURCE = "https://api.dujin.org/pic/";
-
-// 兜底：必应每日壁纸
-const BING_FALLBACK =
-  "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN";
-
-async function fetchBingFallback(): Promise<string | null> {
-  try {
-    const res = await fetch(BING_FALLBACK, { headers: { "User-Agent": "Mozilla/5.0" } });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { images?: { url?: string }[] };
-    const path = data?.images?.[0]?.url;
-    if (!path) return null;
-    return `https://www.bing.com${path}`;
-  } catch {
-    return null;
-  }
-}
+/**
+ * 极简随机壁纸源：精选 Unsplash 高清摄影（images.unsplash.com 直连 CDN，
+ * 免鉴权、允许外链，URL 带 auto=format 压缩参数）。
+ * 直接返回最终图片地址，无需跟随重定向，零回源延迟、永不超时。
+ * 风格统一为：极简 / 暗色 / 自然纹理，契合毛玻璃 UI。
+ */
+const CURATED = [
+  // 雾中山脊（极简灰调）
+  "photo-1470071459604-3b5ec3a7fe05",
+  // 雪顶山峰暗调
+  "photo-1519681393784-d120267933ba",
+  // 湖面群山
+  "photo-1497436072909-60f360e1d4b1",
+  // 海浪单色
+  "photo-1518837695005-2083093ee35b",
+  // 雾中森林
+  "photo-1476365518243-f738bf58443d",
+  // 极简海滩
+  "photo-1505142468610-359e7d316be0",
+  // 暗色沙丘纹理
+  "photo-1509316785289-025f5b846b35",
+  // 夜空银河
+  "photo-1419242902214-272b3f66ee7a",
+  // 抽象岩石纹理
+  "photo-1517840901100-8179e982acb7",
+  // 清晨湖面薄雾
+  "photo-1439066615861-d1af74d74000",
+];
 
 export async function GET() {
-  try {
-    // 跟随重定向：dujin 返回 302 指向真实图片
-    const res = await fetch(SOURCE, {
-      redirect: "follow",
-      headers: { "User-Agent": "Mozilla/5.0" },
-    });
-    if (!res.ok) throw new Error(`http_${res.status}`);
-    const finalUrl = res.url;
-    if (!finalUrl || finalUrl.includes("api.dujin.org/pic/")) {
-      throw new Error("no_redirect");
-    }
-    return NextResponse.json({ url: finalUrl });
-  } catch {
-    // 兜底：必应每日壁纸
-    const fallback = await fetchBingFallback();
-    if (fallback) {
-      return NextResponse.json({ url: fallback, fallback: true });
-    }
-    return NextResponse.json({ error: "wallpaper_unavailable" }, { status: 502 });
-  }
+  const id = CURATED[Math.floor(Math.random() * CURATED.length)];
+  return NextResponse.json({
+    url: `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1920&q=80`,
+    copyright: "Minimal photography · Unsplash",
+  });
 }

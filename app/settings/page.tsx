@@ -14,6 +14,7 @@ import {
   type WallpaperMode,
 } from "@/lib/wallpaper";
 import { useGlassSurface } from "@/components/GlassWrapper";
+import { isMainAdmin } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 const MATERIALS: {
@@ -41,7 +42,7 @@ const WALLPAPER_MODES: {
 ];
 
 export default function SettingsPage() {
-  const { status } = useSession();
+  const { data: sessionData, status } = useSession();
   const { material, setMaterial } = useMaterial();
   const {
     mode: wpMode,
@@ -126,7 +127,9 @@ export default function SettingsPage() {
                 选择全局背景壁纸。配合液态玻璃材质，壁纸细节会透过玻璃表面产生折射效果。
               </p>
               <div className="grid grid-cols-2 gap-3">
-                {WALLPAPER_MODES.map((w) => {
+                {WALLPAPER_MODES.filter(
+                  (w) => w.key !== "dongman" || isMainAdmin(sessionData?.user?.email),
+                ).map((w) => {
                   const src =
                     w.key !== "none" && w.key !== "custom"
                       ? sourceOf(w.key as (typeof REMOTE_SOURCES)[number]["id"])

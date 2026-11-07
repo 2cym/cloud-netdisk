@@ -5,7 +5,12 @@ import { useWallpaper } from "@/lib/wallpaper";
 /**
  * 全局壁纸背景层：fixed 定位，z-index: -1（位于 body 背景之上、所有内容之下）。
  * 当 html[data-wallpaper] 存在时，globals.css 会让 body 背景透明，壁纸透出。
- * 叠加半透明遮罩保证文字可读性。
+ *
+ * 适配策略：background-size: cover + center —— 任意比例图片都等比缩放铺满屏幕，
+ * 绝不拉伸变形；超出部分裁剪。
+ *
+ * 遮罩层：浅色模式盖白灰（压暗花哨壁纸、保住深色文字的对比度），
+ * 暗色模式盖深黑（保证浅色文字与毛玻璃卡片可读）。
  */
 export function WallpaperBackground() {
   const { url } = useWallpaper();
@@ -14,11 +19,11 @@ export function WallpaperBackground() {
 
   return (
     <div
-      className="fixed inset-0 z-[-1] bg-cover bg-center bg-fixed transition-opacity duration-500"
+      className="fixed inset-0 z-[-1] bg-cover bg-center bg-no-repeat transition-opacity duration-500"
       style={{ backgroundImage: `url(${url})` }}
       aria-hidden="true"
     >
-      <div className="absolute inset-0 bg-black/20 dark:bg-black/40" />
+      <div className="absolute inset-0 bg-white/40 dark:bg-black/50" />
     </div>
   );
 }
