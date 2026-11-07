@@ -6,6 +6,7 @@ import { MaterialProvider } from "@/lib/material";
 import { WallpaperProvider } from "@/lib/wallpaper";
 import { MouseTracker } from "@/components/MouseTracker";
 import { WallpaperBackground } from "@/components/WallpaperBackground";
+import { GlassProvider } from "@/components/GlassWrapper";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -13,9 +14,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
         <MaterialProvider>
           <WallpaperProvider>
-            <WallpaperBackground />
-            {children}
-            <MouseTracker />
+            <GlassProvider>
+              <WallpaperBackground />
+              {children}
+              <MouseTracker />
+            </GlassProvider>
           </WallpaperProvider>
         </MaterialProvider>
       </ThemeProvider>

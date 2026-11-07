@@ -144,6 +144,26 @@ html[data-wallpaper] body {
   );
 }
 
+/* ===== WebGL 液态玻璃接管（html[data-lg="on"] 时生效）=====
+ * WebGL canvas 固定在 z-index 10，玻璃元素抬到 z-index 20 且背景透明，
+ * 玻璃本体（折射 + 高光 + 模糊）全部由 GPU 绘制，CSS 不再画背景/边缘环，
+ * 避免双层玻璃互相覆盖。::after 鼠标追随高光保留（在 glass 之上叠加）。
+ * WebGL 不可用或未检测时（无 data-lg / data-lg="off"）回退为上面的 CSS 玻璃。
+ */
+html[data-material="liquid"][data-lg="on"] .glass-surface {
+  position: relative;
+  z-index: 20;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-material="liquid"][data-lg="on"] .glass-surface::before {
+  display: none;
+}
+
 /* 独立类 */
 .glass-frosted {
   backdrop-filter: blur(16px) saturate(180%);

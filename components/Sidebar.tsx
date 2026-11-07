@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { useGlassSurface } from "@/components/GlassWrapper";
 
 type NavItem = { key: string; label: string; href: string; icon: LucideIcon };
 
@@ -43,6 +44,7 @@ export function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const [used, setUsed] = useState<number | null>(null);
+  const glassRef = useGlassSurface(0);
 
   const loadStats = useCallback(() => {
     if (status !== "authenticated") return;
@@ -71,7 +73,11 @@ export function Sidebar() {
     : [...ITEMS, SETTINGS_ITEM];
 
   return (
-    <aside className="glass-surface h-full flex flex-col border-r border-hairline">
+    <aside
+      ref={glassRef}
+      style={{ position: "relative", zIndex: 20 }}
+      className="glass-surface h-full flex flex-col border-r border-hairline"
+    >
       <div className="h-[72px] px-5 flex items-center">
         <div className="text-[15px] font-medium tracking-tight text-ink-950">
           Cloud

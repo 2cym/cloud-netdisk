@@ -20,7 +20,7 @@ const MATERIALS: {
   {
     key: "liquid",
     label: "液态玻璃",
-    desc: "20px 模糊 + 饱和增强 + SVG 边缘折射 + 鼠标追随高光",
+    desc: "WebGL 物理折射：斯涅尔透镜边缘 + 锐利高光 + 模糊透视",
   },
 ];
 

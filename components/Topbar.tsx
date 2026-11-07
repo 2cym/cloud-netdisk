@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { FolderPlus, Search } from "lucide-react";
+import { useGlassSurface } from "@/components/GlassWrapper";
 
 export function Topbar({
   onNewFolder,
@@ -16,8 +17,13 @@ export function Topbar({
   search: string;
   onSearchChange: (v: string) => void;
 }) {
+  const glassRef = useGlassSurface(0);
   return (
-    <header className="glass-surface h-[72px] px-8 flex items-center gap-4 border-b border-hairline">
+    <header
+      ref={glassRef}
+      style={{ position: "relative", zIndex: 20 }}
+      className="glass-surface h-[72px] px-8 flex items-center gap-4 border-b border-hairline"
+    >
       <div className="relative flex-1 max-w-[360px]">
         <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-300" strokeWidth={1.8} />
         <input

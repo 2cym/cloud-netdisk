@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.7.4",
+    "@daniluk/liquid-glass-react": "^0.0.1",
     "@opennextjs/cloudflare": "^1.20.15",
     "aws4fetch": "^1.0.20",
     "clsx": "^2.1.1",
