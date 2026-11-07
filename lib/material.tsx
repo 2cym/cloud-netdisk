@@ -19,13 +19,13 @@ type Ctx = { material: Material; setMaterial: (m: Material) => void };
 const MaterialContext = createContext<Ctx | null>(null);
 
 function readStored(): Material {
-  if (typeof window === "undefined") return "flat";
+  if (typeof window === "undefined") return "frosted";
   const raw = window.localStorage.getItem(STORAGE_KEY);
-  return raw && VALID.includes(raw as Material) ? (raw as Material) : "flat";
+  return raw && VALID.includes(raw as Material) ? (raw as Material) : "frosted";
 }
 
 export function MaterialProvider({ children }: { children: ReactNode }) {
-  const [material, setMaterialState] = useState<Material>("flat");
+  const [material, setMaterialState] = useState<Material>("frosted");
 
   // 首次挂载从 localStorage 读取，写入 <html data-material>
   useEffect(() => {

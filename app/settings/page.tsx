@@ -269,11 +269,14 @@ function ThemeCard({
   icon: typeof Sun;
   label: string;
 }) {
+  const ref = useGlassSurface<HTMLButtonElement>(16);
   return (
     <button
+      ref={ref}
+      style={{ position: "relative", zIndex: 20 }}
       onClick={onClick}
       className={cn(
-        "rounded-2xl border bg-white p-4 flex flex-col items-center gap-2 transition",
+        "glass-surface rounded-2xl border p-4 flex flex-col items-center gap-2 transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -301,11 +304,14 @@ function WallpaperCard({
   extra?: React.ReactNode;
   onClick: () => void;
 }) {
+  const ref = useGlassSurface<HTMLButtonElement>(16);
   return (
     <button
+      ref={ref}
+      style={{ position: "relative", zIndex: 20 }}
       onClick={onClick}
       className={cn(
-        "rounded-2xl border bg-white p-4 text-left transition",
+        "glass-surface rounded-2xl border p-4 text-left transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -338,12 +344,15 @@ function MaterialCard({
   active: boolean;
   onClick: () => void;
 }) {
+  const ref = useGlassSurface<HTMLButtonElement>(16);
   return (
     <motion.button
+      ref={ref}
+      style={{ position: "relative", zIndex: 20 }}
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
       className={cn(
-        "rounded-2xl border bg-white p-4 text-left transition",
+        "glass-surface rounded-2xl border p-4 text-left transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",

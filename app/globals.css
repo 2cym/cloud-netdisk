@@ -68,39 +68,39 @@ html[data-wallpaper] body {
   background-color: var(--surface-solid);
 }
 
-/* ===== 毛玻璃（frosted）：iOS 悬浮风格，克制干净 =====
- * 浅色 0.75 白 / 暗色 0.75 深灰，24px 模糊，
- * 去掉强高光，只留极细边框与极柔和外阴影。
+/* ===== 毛玻璃（frosted）：低透明度悬浮，壁纸清晰可见 =====
+ * 浅色 0.35 白 / 暗色 0.4 深灰，强制 24px 模糊，
+ * 只留极细边框与极柔和外阴影。
  */
 [data-material="frosted"] .glass-surface,
 .glass-frosted {
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
 }
 
 .dark [data-material="frosted"] .glass-surface,
 .dark .glass-frosted {
-  background: rgba(30, 30, 30, 0.75);
+  background: rgba(30, 30, 30, 0.4);
 }
 
 /* ===== 液态玻璃（liquid）=====
- * 强制降级：默认（WebGL 不可用 / 未检测 / 用户关闭特效）= 毛玻璃；
+ * 强制降级：默认（WebGL 不可用 / 未检测 / 用户关闭特效）= 毛玻璃（同上低透明度）；
  * html[data-material="liquid"][data-lg="on"] 时 DOM 元素透明 + 抬升 z-index，
  * 玻璃本体（物理折射 + 边缘高光 + 背景模糊）由 WebGL canvas 绘制。
  */
 [data-material="liquid"] .glass-surface {
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
 }
 
 .dark [data-material="liquid"] .glass-surface {
-  background: rgba(30, 30, 30, 0.75);
+  background: rgba(30, 30, 30, 0.4);
 }
 
 /* WebGL 接管：元素透明，玻璃在下方 canvas（z-index 10）绘制 */
