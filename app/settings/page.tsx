@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
-import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2 } from "lucide-react";
+import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { useMaterial, type Material } from "@/lib/material";
 import { useWallpaper, type WallpaperMode } from "@/lib/wallpaper";
@@ -31,13 +31,24 @@ const WALLPAPER_MODES: {
 }[] = [
   { key: "none", label: "无壁纸", desc: "纯色背景，最简洁" },
   { key: "bing", label: "必应每日", desc: "自动拉取必应每日壁纸" },
+  { key: "random", label: "随机每日", desc: "随机图库壁纸，可随时换一张" },
   { key: "custom", label: "自定义上传", desc: "上传你自己的壁纸图片" },
 ];
 
 export default function SettingsPage() {
   const { status } = useSession();
   const { material, setMaterial } = useMaterial();
-  const { mode: wpMode, setMode: setWpMode, uploadCustom, uploading, bingLoading, bingError } = useWallpaper();
+  const {
+    mode: wpMode,
+    setMode: setWpMode,
+    uploadCustom,
+    uploading,
+    bingLoading,
+    bingError,
+    refreshRandom,
+    randomLoading,
+    randomError,
+  } = useWallpaper();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -111,7 +122,29 @@ export default function SettingsPage() {
                     label={w.label}
                     desc={w.desc}
                     active={wpMode === w.key}
-                    loading={w.key === "bing" && bingLoading}
+                    loading={w.key === "bing" ? bingLoading : w.key === "random" ? randomLoading : false}
+                    extra={
+                      w.key === "random" ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void refreshRandom();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.stopPropagation();
+                              void refreshRandom();
+                            }
+                          }}
+                          className="mt-2 inline-flex h-7 items-center gap-1 rounded-md border border-hairline px-2 text-[12px] text-ink-600 hover:bg-ink-50 transition"
+                        >
+                          <RefreshCw className="size-3" strokeWidth={1.8} />
+                          换一张
+                        </span>
+                      ) : undefined
+                    }
                     onClick={() => setWpMode(w.key)}
                   />
                 ))}
@@ -245,12 +278,14 @@ function WallpaperCard({
   desc,
   active,
   loading,
+  extra,
   onClick,
 }: {
   label: string;
   desc: string;
   active: boolean;
   loading?: boolean;
+  extra?: React.ReactNode;
   onClick: () => void;
 }) {
   return (
@@ -272,6 +307,7 @@ function WallpaperCard({
         )}
       </div>
       <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
+      {extra}
     </button>
   );
 }

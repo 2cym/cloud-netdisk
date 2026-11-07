@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-export type WallpaperMode = "none" | "bing" | "custom";
+export type WallpaperMode = "none" | "bing" | "custom" | "random";
 
 type WallpaperCtx = {
   mode: WallpaperMode;
@@ -17,9 +17,12 @@ type WallpaperCtx = {
   uploading: boolean;
   bingLoading: boolean;
   bingError: string | null;
+  randomLoading: boolean;
+  randomError: string | null;
   setMode: (m: WallpaperMode) => void;
   setCustomUrl: (url: string) => void;
   refreshBing: () => Promise<void>;
+  refreshRandom: () => Promise<void>;
   uploadCustom: (file: File) => Promise<void>;
 };
 
@@ -29,22 +32,27 @@ const MODE_KEY = "cloud:wallpaper:mode";
 const CUSTOM_KEY = "cloud:wallpaper:customUrl";
 const BING_KEY = "cloud:wallpaper:bingUrl";
 const BING_DATE_KEY = "cloud:wallpaper:bingDate";
+const RANDOM_KEY = "cloud:wallpaper:randomUrl";
 
 export function WallpaperProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<WallpaperMode>("none");
   const [bingUrl, setBingUrl] = useState<string | null>(null);
   const [customUrl, setCustomUrlState] = useState<string | null>(null);
+  const [randomUrl, setRandomUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [bingLoading, setBingLoading] = useState(false);
   const [bingError, setBingError] = useState<string | null>(null);
+  const [randomLoading, setRandomLoading] = useState(false);
+  const [randomError, setRandomError] = useState<string | null>(null);
 
   // 首次挂载：从 localStorage 恢复
   useEffect(() => {
     const m = (localStorage.getItem(MODE_KEY) || "none") as WallpaperMode;
     setModeState(m);
     setCustomUrlState(localStorage.getItem(CUSTOM_KEY));
+    setRandomUrl(localStorage.getItem(RANDOM_KEY));
 
-    // Bing 缓存：同一天内复用，避免每次刷新都请求必应
+    // Bing 缓存：同一天内复用
     const today = new Date().toDateString();
     const cachedDate = localStorage.getItem(BING_DATE_KEY);
     const cachedUrl = localStorage.getItem(BING_KEY);
@@ -65,10 +73,26 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(BING_KEY, data.url);
       localStorage.setItem(BING_DATE_KEY, new Date().toDateString());
     } catch {
-      // 失败时保留上一次缓存；无缓存则 url 为空，由 CSS 环境渐变兜底
       setBingError("必应壁纸拉取失败，请重试或改用自定义上传");
     } finally {
       setBingLoading(false);
+    }
+  }, []);
+
+  const refreshRandom = useCallback(async () => {
+    setRandomLoading(true);
+    setRandomError(null);
+    try {
+      const res = await fetch("/api/wallpaper/random", { cache: "no-store" });
+      if (!res.ok) throw new Error(`http_${res.status}`);
+      const data = (await res.json()) as { url?: string };
+      if (!data?.url) throw new Error("no_image");
+      setRandomUrl(data.url);
+      localStorage.setItem(RANDOM_KEY, data.url);
+    } catch {
+      setRandomError("随机壁纸拉取失败，请重试");
+    } finally {
+      setRandomLoading(false);
     }
   }, []);
 
@@ -79,9 +103,22 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
     }
   }, [mode, bingUrl, refreshBing]);
 
+  // mode=random 时自动拉取（首次或缓存为空）
+  useEffect(() => {
+    if (mode === "random" && !randomUrl) {
+      void refreshRandom();
+    }
+  }, [mode, randomUrl, refreshRandom]);
+
   // 同步 data-wallpaper 到 <html>，CSS 据此切换 body 背景透明
   const resolvedUrl =
-    mode === "bing" ? bingUrl : mode === "custom" ? customUrl : null;
+    mode === "bing"
+      ? bingUrl
+      : mode === "custom"
+        ? customUrl
+        : mode === "random"
+          ? randomUrl
+          : null;
 
   useEffect(() => {
     if (mode !== "none" && resolvedUrl) {
@@ -128,9 +165,12 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
         uploading,
         bingLoading,
         bingError,
+        randomLoading,
+        randomError,
         setMode,
         setCustomUrl,
         refreshBing,
+        refreshRandom,
         uploadCustom,
       }}
     >
