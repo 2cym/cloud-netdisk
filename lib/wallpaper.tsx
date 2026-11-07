@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useSession } from "next-auth/react";
 import { isMainAdmin } from "@/lib/roles";
+import { parsePermissions } from "@/lib/permissions";
 
 export type WallpaperMode =
   | "none"
@@ -56,7 +57,7 @@ export const REMOTE_SOURCES: RemoteSource[] = [
   {
     id: "dongman",
     label: "二次元",
-    desc: "动漫壁纸源，仅主管理员可用",
+    desc: "动漫壁纸源，可随时换一张",
     daily: false,
     refreshable: true,
   },
@@ -222,11 +223,19 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(MODE_KEY, m);
   }, []);
 
-  // 所有远程随机源（必应/极简随机/Picsum/二次元）仅主管理员可用：
-  // 非主管理员（含曾选过这些源的用户）强制复位为无壁纸
+  // 壁纸权限兜底：无 use_custom_wallpaper 权限的用户，若残留自定义壁纸
+  //（mode=custom），清空 localStorage 缓存并回退到无壁纸，防止越权残留。
   useEffect(() => {
     if (sessionStatus !== "authenticated") return;
-    if (isRemoteMode(mode) && !isMainAdmin(session?.user?.email)) {
+    const email = session?.user?.email;
+    const role = session?.user?.role;
+    const perms = parsePermissions(session?.user?.permissions);
+    const canCustom =
+      isMainAdmin(email) ||
+      (role === "admin" && (perms.length === 0 || perms.includes("use_custom_wallpaper")));
+    if (!canCustom && mode === "custom") {
+      localStorage.removeItem(CUSTOM_KEY);
+      setCustomUrlState(null);
       setMode("none");
     }
   }, [sessionStatus, session, mode, setMode]);

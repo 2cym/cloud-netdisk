@@ -5,6 +5,7 @@ import { uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { createStorage, storageKey } from "@/lib/storage";
 import { getActiveNode } from "@/lib/storage-nodes";
+import { checkQuota } from "@/lib/quota";
 
 export const runtime = "nodejs";
 
@@ -30,10 +31,24 @@ export async function POST(req: Request) {
     }
 
     const userId = session.user.id;
+    const db = getDb(e);
+
+    // 配额校验：主管理员豁免；普通用户已用 + 本次 > 配额则 403
+    const quota = await checkQuota(
+      db,
+      userId,
+      session.user.email,
+      Number(body.size ?? 0),
+    );
+    if (!quota.ok) {
+      return NextResponse.json(
+        { error: "存储配额不足", used: quota.used, quota: quota.quota },
+        { status: 403 },
+      );
+    }
+
     const fileId = crypto.randomUUID();
     const key = storageKey(userId, fileId, body.filename);
-
-    const db = getDb(e);
     // 多节点：选第一个启用的节点实例化客户端，并把 nodeId 记入会话
     const node = await getActiveNode(db);
     const storage = node ? createStorage(node) : createStorage(null, e);

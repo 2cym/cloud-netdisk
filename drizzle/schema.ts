@@ -15,6 +15,10 @@ export const users = sqliteTable("users", {
   role: text("role").notNull().default("user"),
   // 是否被封禁：true 则禁止登录
   isBanned: integer("is_banned", { mode: "boolean" }).notNull().default(false),
+  // 存储配额（字节），默认 1GB；主管理员在代码层豁免，此值仅作展示
+  quotaBytes: integer("quota_bytes").notNull().default(1073741824),
+  // 细粒度权限（RBAC）：JSON 字符串数组，见 lib/permissions.ts；空数组 = 旧版管理员默认全权限
+  permissions: text("permissions").notNull().default("[]"),
 });
 
 export const accounts = sqliteTable("accounts", {

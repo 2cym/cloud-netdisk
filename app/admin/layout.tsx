@@ -7,11 +7,13 @@ import { useSession } from "next-auth/react";
 import { ArrowLeft, Loader2, Share2, ShieldCheck, Server, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGlassSurface } from "@/components/GlassWrapper";
+import { isMainAdmin } from "@/lib/roles";
+import { parsePermissions, type Permission } from "@/lib/permissions";
 
-const MENUS = [
-  { href: "/admin/users", label: "人员管理", icon: Users },
-  { href: "/admin/nodes", label: "存储节点", icon: Server },
-  { href: "/admin/shares", label: "全站分享", icon: Share2 },
+const MENUS: { href: string; label: string; icon: typeof Users; permission: Permission }[] = [
+  { href: "/admin/users", label: "人员管理", icon: Users, permission: "manage_users" },
+  { href: "/admin/nodes", label: "存储节点", icon: Server, permission: "manage_nodes" },
+  { href: "/admin/shares", label: "全站分享", icon: Share2, permission: "manage_shares" },
 ];
 
 export default function AdminLayout({
@@ -24,6 +26,12 @@ export default function AdminLayout({
   const pathname = usePathname();
   const role = data?.user?.role;
   const glassRef = useGlassSurface(16);
+
+  // 细粒度权限：主管理员全通；permissions 为空数组 = 旧版管理员默认全权限
+  const perms = parsePermissions(data?.user?.permissions);
+  const can = (p: Permission) =>
+    isMainAdmin(data?.user?.email) || perms.length === 0 || perms.includes(p);
+  const menus = MENUS.filter((m) => can(m.permission));
 
   // 未登录：回登录页（middleware 已挡一层，这里兜底客户端跳转）
   useEffect(() => {
@@ -62,6 +70,28 @@ export default function AdminLayout({
     );
   }
 
+  // 有后台角色但所有细粒度权限均被收回
+  if (menus.length === 0) {
+    return (
+      <div className="min-h-screen grid place-items-center bg-white">
+        <div className="text-center">
+          <div className="text-[16px] font-medium text-ink-900 mb-2">
+            无后台操作权限
+          </div>
+          <div className="text-[13px] text-ink-400 mb-4">
+            请联系主管理员分配权限
+          </div>
+          <Link
+            href="/drive"
+            className="text-[13px] text-ink-700 underline hover:text-ink-950"
+          >
+            返回我的网盘
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell min-h-screen">
       <div className="app-sidebar">
@@ -76,7 +106,7 @@ export default function AdminLayout({
         </div>
 
         <nav className="px-3 flex-1">
-          {MENUS.map((m) => {
+          {menus.map((m) => {
             const Icon = m.icon;
             const on = pathname === m.href || pathname.startsWith(`${m.href}/`);
             return (

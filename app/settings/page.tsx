@@ -16,6 +16,7 @@ import {
 import { BUILT_IN_WALLPAPERS } from "@/lib/wallpaper-constants";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
+import { parsePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const MATERIALS: {
@@ -44,6 +45,13 @@ const WALLPAPER_MODES: {
 
 export default function SettingsPage() {
   const { data: sessionData, status } = useSession();
+  const isMainAdminMe = isMainAdmin(sessionData?.user?.email);
+  // 自定义壁纸权限：主管理员恒有；admin 角色按权限数组（空数组 = 旧版默认全权限）
+  const myPerms = parsePermissions(sessionData?.user?.permissions);
+  const canCustomWallpaper =
+    isMainAdminMe ||
+    (sessionData?.user?.role === "admin" &&
+      (myPerms.length === 0 || myPerms.includes("use_custom_wallpaper")));
   const { material, setMaterial } = useMaterial();
   const {
     mode: wpMode,
@@ -131,10 +139,7 @@ export default function SettingsPage() {
               </p>
               <div className="grid grid-cols-2 gap-3">
                 {WALLPAPER_MODES.filter(
-                  (w) =>
-                    w.key === "none" ||
-                    w.key === "custom" ||
-                    isMainAdmin(sessionData?.user?.email),
+                  (w) => w.key !== "custom" || canCustomWallpaper,
                 ).map((w) => {
                   const src =
                     w.key !== "none" && w.key !== "custom"
@@ -188,8 +193,8 @@ export default function SettingsPage() {
                 </p>
               )}
 
-              {/* 自定义上传入口 */}
-              {wpMode === "custom" && (
+              {/* 自定义上传入口（需 use_custom_wallpaper 权限） */}
+              {wpMode === "custom" && canCustomWallpaper && (
                 <div className="mt-3">
                   <input
                     ref={fileInputRef}

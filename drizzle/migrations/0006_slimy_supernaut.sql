@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `quota_bytes` integer DEFAULT 1073741824 NOT NULL;

@@ -7,6 +7,7 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { createStorage, storageKey } from "@/lib/storage";
 import { getActiveNode } from "@/lib/storage-nodes";
+import { checkQuota } from "@/lib/quota";
 
 
 export async function PUT(req: Request) {
@@ -34,6 +35,20 @@ export async function PUT(req: Request) {
     }
 
     const db = getDb(e);
+
+    // 1. 提前提取文件大小
+    const declared = Number(req.headers.get("content-length") ?? "0");
+    const size = Number.isFinite(declared) && declared > 0 ? declared : 0;
+
+    // 2. 配额校验：主管理员豁免；普通用户已用 + 本次 > 配额则 403
+    const quota = await checkQuota(db, userId, session.user.email, size);
+    if (!quota.ok) {
+      return NextResponse.json(
+        { error: "存储配额不足", used: quota.used, quota: quota.quota },
+        { status: 403 },
+      );
+    }
+
     const dup = await db
       .select({ id: files.id })
       .from(files)
@@ -58,15 +73,11 @@ export async function PUT(req: Request) {
     const fileId = crypto.randomUUID();
     const key = storageKey(userId, fileId, name);
 
-    // 1. 提前提取文件大小
-    const declared = Number(req.headers.get("content-length") ?? "0");
-    const size = Number.isFinite(declared) && declared > 0 ? declared : 0;
-
-    // 2. 多节点：选第一个启用的存储节点，用它实例化客户端并记录 nodeId
+    // 3. 多节点：选第一个启用的存储节点，用它实例化客户端并记录 nodeId
     const node = await getActiveNode(db);
     const storage = node ? createStorage(node) : createStorage(null, e);
     const nodeId = node?.id ?? null;
-    // 3. 把 size 作为第四个参数传给 put，满足 B2 的 Content-Length 要求
+    // 4. 把 size 作为第四个参数传给 put，满足 B2 的 Content-Length 要求
     await storage.put(key, req.body, mime, size);
 
     const now = new Date();

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { storageNodes } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/authz";
+import { requirePermission } from "@/lib/authz";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const authz = await requireAdmin();
+  const authz = await requirePermission("manage_nodes");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
   const rows = await db
@@ -34,7 +34,7 @@ function maskKey(key: string) {
 }
 
 export async function POST(req: Request) {
-  const authz = await requireAdmin();
+  const authz = await requirePermission("manage_nodes");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
   const body = (await req.json().catch(() => null)) as {

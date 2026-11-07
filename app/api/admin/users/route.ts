@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { users, files } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/authz";
+import { requirePermission } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
+import { parsePermissions } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const authz = await requireAdmin();
+  const authz = await requirePermission("manage_users");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 
@@ -19,6 +20,8 @@ export async function GET() {
       name: users.name,
       role: users.role,
       isBanned: users.isBanned,
+      quotaBytes: users.quotaBytes,
+      permissions: users.permissions,
     })
     .from(users)
     .all();
@@ -43,6 +46,8 @@ export async function GET() {
     isBanned: Boolean(u.isBanned),
     isMainAdmin: isMainAdmin(u.email),
     usedBytes: usedMap.get(u.id) ?? 0,
+    quotaBytes: Number(u.quotaBytes ?? 0),
+    permissions: parsePermissions(u.permissions),
   }));
 
   return NextResponse.json({ users: usersOut });

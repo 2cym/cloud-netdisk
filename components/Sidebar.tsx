@@ -44,15 +44,21 @@ export function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const [used, setUsed] = useState<number | null>(null);
+  const [quota, setQuota] = useState<number | null>(null);
   const glassRef = useGlassSurface(16);
 
   const loadStats = useCallback(() => {
     if (status !== "authenticated") return;
     fetch("/api/stats", { cache: "no-store" })
       .then((r) =>
-        r.ok ? (r.json() as Promise<{ usedBytes?: number }>) : null,
+        r.ok
+          ? (r.json() as Promise<{ usedBytes?: number; quotaBytes?: number | null }>)
+          : null,
       )
-      .then((d) => setUsed(d?.usedBytes ?? 0))
+      .then((d) => {
+        setUsed(d?.usedBytes ?? 0);
+        setQuota(d?.quotaBytes ?? null); // null = 主管理员无限制
+      })
       .catch(() => setUsed(0));
   }, [status]);
 
@@ -110,15 +116,27 @@ export function Sidebar() {
         <div className="flex items-center justify-between text-[12px] text-ink-500 mb-3">
           <span>已用</span>
           <span>
-            {used == null ? "—" : `${(used / 1024 / 1024).toFixed(2)} MB`}
+            {used == null
+              ? "—"
+              : quota === null
+                ? `${(used / 1024 / 1024 / 1024).toFixed(2)} GB / 无限制`
+                : `${(used / 1024 / 1024 / 1024).toFixed(2)} / ${(quota / 1024 / 1024 / 1024).toFixed(0)} GB`}
           </span>
         </div>
-        <div className="h-1 rounded-full bg-ink-100 overflow-hidden mb-3">
-          <div
-            className="h-full rounded-full bg-ink-800 transition-all"
-            style={{ width: used == null ? "0%" : `${Math.min(100, Math.max(2, used / 1024 / 1024 / 100 * 100))}%` }}
-          />
-        </div>
+        {/* 主管理员（quota === null）不渲染进度条；普通用户按已用/配额计算百分比 */}
+        {quota !== null && (
+          <div className="h-1 rounded-full bg-ink-100 overflow-hidden mb-3">
+            <div
+              className="h-full rounded-full bg-ink-800 transition-all"
+              style={{
+                width:
+                  used == null || quota <= 0
+                    ? "0%"
+                    : `${Math.min(100, Math.max(2, (used / quota) * 100))}%`,
+              }}
+            />
+          </div>
+        )}
         <div className="flex items-center gap-2.5">
           <div className="size-7 rounded-full bg-ink-100 grid place-items-center text-[11px] text-ink-600">
             {(data?.user?.email ?? "?").slice(0, 1).toUpperCase()}

@@ -1,25 +1,26 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { users } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/authz";
+import { requirePermission } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
 
 export const runtime = "nodejs";
 
-type Action = "ban" | "unban" | "promote" | "demote";
+type Action = "ban" | "unban" | "promote" | "demote" | "set_quota";
 
-const ACTIONS: readonly Action[] = ["ban", "unban", "promote", "demote"];
+const ACTIONS: readonly Action[] = ["ban", "unban", "promote", "demote", "set_quota"];
 
 export async function POST(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requireAdmin();
+  const authz = await requirePermission("manage_users");
   if (!authz.ok) return authz.response;
   const { db, userId } = authz.ctx;
 
   const body = (await req.json().catch(() => null)) as {
     action?: Action;
+    quotaBytes?: number;
   } | null;
   const action = body?.action;
   if (!action || !ACTIONS.includes(action)) {
@@ -36,8 +37,11 @@ export async function POST(
     return NextResponse.json({ error: "user_not_found" }, { status: 404 });
   }
 
-  // 主管理员防暴政：封禁 / 降级一律拦截（邮箱为准，不依赖 role 字段是否被误改）
-  if (isMainAdmin(target.email) && (action === "ban" || action === "demote")) {
+  // 主管理员防暴政：封禁 / 降级 / 调整配额一律拦截（邮箱为准，不依赖 role 字段是否被误改）
+  if (
+    isMainAdmin(target.email) &&
+    (action === "ban" || action === "demote" || action === "set_quota")
+  ) {
     return NextResponse.json(
       { error: "main_admin_protected" },
       { status: 403 },
@@ -50,6 +54,19 @@ export async function POST(
       { error: action === "ban" ? "cannot_ban_self" : "cannot_demote_self" },
       { status: 400 },
     );
+  }
+
+  if (action === "set_quota") {
+    const quotaBytes = Math.floor(Number(body?.quotaBytes));
+    if (!Number.isFinite(quotaBytes) || quotaBytes < 0) {
+      return NextResponse.json({ error: "invalid_quota" }, { status: 400 });
+    }
+    await db
+      .update(users)
+      .set({ quotaBytes })
+      .where(eq(users.id, params.id))
+      .run();
+    return NextResponse.json({ ok: true, quotaBytes });
   }
 
   if (action === "ban" || action === "unban") {

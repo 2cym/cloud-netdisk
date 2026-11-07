@@ -1,8 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { useSession } from "next-auth/react";
+import { motion } from "framer-motion";
+import { Loader2, ShieldCheck, X } from "lucide-react";
 import { cn, formatBytes } from "@/lib/utils";
+import { isMainAdmin } from "@/lib/roles";
+import { PERMISSIONS, PERMISSION_LABELS, type Permission } from "@/lib/permissions";
 
 type AdminUser = {
   id: string;
@@ -12,12 +16,16 @@ type AdminUser = {
   isBanned: boolean;
   isMainAdmin: boolean;
   usedBytes: number;
+  quotaBytes: number;
+  permissions: Permission[];
 };
 
 type Action = "ban" | "unban" | "promote" | "demote";
 
+const GRID = "grid grid-cols-[1fr_130px_190px_90px_250px]";
+
 const ERROR_TEXT: Record<string, string> = {
-  main_admin_protected: "主管理员受保护，禁止封禁或降级",
+  main_admin_protected: "主管理员受保护，禁止封禁、降级或调整配额",
   cannot_ban_self: "不能封禁自己",
   cannot_demote_self: "不能取消自己的管理员权限",
   user_not_found: "用户不存在",
@@ -26,9 +34,20 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 export default function AdminUsersPage() {
+  const { data: sessionData } = useSession();
+  const isMainAdminMe = isMainAdmin(sessionData?.user?.email);
   const [rows, setRows] = useState<AdminUser[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  // 调整配额弹窗
+  const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null);
+  const [quotaGb, setQuotaGb] = useState("");
+  const [quotaBusy, setQuotaBusy] = useState(false);
+  // 权限设置弹窗（仅主管理员）
+  const [permTarget, setPermTarget] = useState<AdminUser | null>(null);
+  const [permSelected, setPermSelected] = useState<Permission[]>([]);
+  const [permBusy, setPermBusy] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/users", { cache: "no-store" });
@@ -65,6 +84,59 @@ export default function AdminUsersPage() {
     void load();
   }
 
+  function openQuota(u: AdminUser) {
+    setQuotaTarget(u);
+    setQuotaGb((u.quotaBytes / 1024 / 1024 / 1024).toString());
+  }
+
+  async function saveQuota() {
+    if (!quotaTarget) return;
+    const gb = Number(quotaGb);
+    if (!Number.isFinite(gb) || gb < 0) {
+      setMessage("请输入有效的配额数值（GB）");
+      return;
+    }
+    setQuotaBusy(true);
+    const res = await fetch(`/api/admin/users/${quotaTarget.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "set_quota", quotaBytes: Math.floor(gb * 1024 * 1024 * 1024) }),
+    });
+    setQuotaBusy(false);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "配额更新失败");
+      return;
+    }
+    setQuotaTarget(null);
+    setMessage("配额已更新，实时生效");
+    void load();
+  }
+
+  function openPerm(u: AdminUser) {
+    setPermTarget(u);
+    setPermSelected(u.permissions);
+  }
+
+  async function savePerm() {
+    if (!permTarget) return;
+    setPermBusy(true);
+    const res = await fetch(`/api/admin/users/${permTarget.id}/permissions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ permissions: permSelected }),
+    });
+    setPermBusy(false);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "权限更新失败");
+      return;
+    }
+    setPermTarget(null);
+    setMessage("权限已更新，目标用户需重新登录后生效");
+    void load();
+  }
+
   return (
     <>
       <div className="flex items-center justify-between mb-4">
@@ -78,10 +150,10 @@ export default function AdminUsersPage() {
       )}
 
       <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
-        <div className="grid grid-cols-[1fr_140px_110px_100px_180px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+        <div className={cn(GRID, "px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500")}>
           <span>邮箱</span>
           <span>角色</span>
-          <span>已用空间</span>
+          <span>空间用量</span>
           <span>状态</span>
           <span>操作</span>
         </div>
@@ -102,12 +174,13 @@ export default function AdminUsersPage() {
           <div className="divide-y divide-hairline">
             {rows.map((u) => {
               const isAdmin = u.role === "admin";
-              const locked = u.isMainAdmin; // 主管理员：两个按钮都禁用
+              const locked = u.isMainAdmin; // 主管理员：禁止封禁/降级/调配额
               return (
                 <div
                   key={u.id}
                   className={cn(
-                    "grid grid-cols-[1fr_140px_110px_100px_180px] px-4 h-12 items-center text-[13px]",
+                    GRID,
+                    "px-4 h-12 items-center text-[13px]",
                     u.isBanned && "opacity-60",
                   )}
                 >
@@ -132,7 +205,9 @@ export default function AdminUsersPage() {
                   </span>
 
                   <span className="text-[12px] text-ink-400">
-                    {formatBytes(u.usedBytes)}
+                    {u.isMainAdmin
+                      ? `${(u.usedBytes / 1024 / 1024 / 1024).toFixed(2)} GB / 无限制`
+                      : `${formatBytes(u.usedBytes)} / ${(u.quotaBytes / 1024 / 1024 / 1024).toFixed(0)} GB`}
                   </span>
 
                   <span className="text-[12px]">
@@ -148,10 +223,7 @@ export default function AdminUsersPage() {
                       onClick={() => run(u, isAdmin ? "demote" : "promote")}
                       disabled={busyId === u.id || locked}
                       title={locked ? "主管理员不可降级" : undefined}
-                      className={cn(
-                        "h-7 px-2 rounded-md text-[12px] border transition disabled:opacity-40 disabled:cursor-not-allowed",
-                        "border-hairline text-ink-600 hover:bg-ink-50",
-                      )}
+                      className="h-7 px-2 rounded-md text-[12px] border transition disabled:opacity-40 disabled:cursor-not-allowed border-hairline text-ink-600 hover:bg-ink-50"
                     >
                       {isAdmin ? "取消管理员" : "设为管理员"}
                     </button>
@@ -168,6 +240,23 @@ export default function AdminUsersPage() {
                     >
                       {u.isBanned ? "解封" : "封禁"}
                     </button>
+                    {/* 主管理员无限制，无调整按钮 */}
+                    {!u.isMainAdmin && (
+                      <button
+                        onClick={() => openQuota(u)}
+                        className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition"
+                      >
+                        调整配额
+                      </button>
+                    )}
+                    {isMainAdminMe && !u.isMainAdmin && (
+                      <button
+                        onClick={() => openPerm(u)}
+                        className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition"
+                      >
+                        权限
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -175,6 +264,125 @@ export default function AdminUsersPage() {
           </div>
         )}
       </div>
+
+      {/* 调整配额弹窗 */}
+      {quotaTarget && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20 backdrop-blur-sm">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="glass-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="text-[14px] font-medium text-ink-900">
+                调整配额 · {quotaTarget.email}
+              </div>
+              <button
+                onClick={() => setQuotaTarget(null)}
+                className="size-7 grid place-items-center rounded-md text-ink-400 hover:text-ink-700 hover:bg-ink-50 transition"
+                aria-label="关闭"
+              >
+                <X className="size-4" strokeWidth={1.8} />
+              </button>
+            </div>
+            <label className="block mb-1">
+              <span className="text-[12px] text-ink-500">
+                新配额（GB），当前已用 {formatBytes(quotaTarget.usedBytes)}
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={quotaGb}
+                onChange={(e) => setQuotaGb(e.target.value)}
+                className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
+              />
+            </label>
+            <div className="flex gap-2 mt-4">
+              <button
+                onClick={() => void saveQuota()}
+                disabled={quotaBusy}
+                className="flex-1 h-9 rounded-md bg-ink-950 text-white text-[13px] font-medium transition hover:bg-ink-800 disabled:opacity-60 inline-flex items-center justify-center gap-2"
+              >
+                {quotaBusy && <Loader2 className="size-3.5 animate-spin" />}
+                保存
+              </button>
+              <button
+                onClick={() => setQuotaTarget(null)}
+                className="h-9 px-4 rounded-md border border-hairline bg-white text-[13px] text-ink-700 hover:bg-ink-50 transition"
+              >
+                取消
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {/* 权限设置弹窗（仅主管理员可见入口） */}
+      {permTarget && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20 backdrop-blur-sm">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="glass-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="text-[14px] font-medium text-ink-900">
+                权限设置 · {permTarget.email}
+              </div>
+              <button
+                onClick={() => setPermTarget(null)}
+                className="size-7 grid place-items-center rounded-md text-ink-400 hover:text-ink-700 hover:bg-ink-50 transition"
+                aria-label="关闭"
+              >
+                <X className="size-4" strokeWidth={1.8} />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {PERMISSIONS.map((p) => (
+                <label
+                  key={p}
+                  className="flex items-center gap-2.5 h-9 px-3 rounded-md border border-hairline bg-white cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={permSelected.includes(p)}
+                    onChange={(e) =>
+                      setPermSelected((prev) =>
+                        e.target.checked
+                          ? [...prev, p]
+                          : prev.filter((x) => x !== p),
+                      )
+                    }
+                    className="size-3.5 accent-ink-900"
+                  />
+                  <span className="text-[13px] text-ink-700">{PERMISSION_LABELS[p]}</span>
+                  <span className="ml-auto text-[11px] text-ink-400">{p}</span>
+                </label>
+              ))}
+            </div>
+            <p className="mt-3 text-[11px] text-ink-400">
+              留空 = 旧版默认全权限（仅 admin 角色）；改动需目标用户重新登录后生效。
+            </p>
+            <div className="flex gap-2 mt-4">
+              <button
+                onClick={() => void savePerm()}
+                disabled={permBusy}
+                className="flex-1 h-9 rounded-md bg-ink-950 text-white text-[13px] font-medium transition hover:bg-ink-800 disabled:opacity-60 inline-flex items-center justify-center gap-2"
+              >
+                {permBusy && <Loader2 className="size-3.5 animate-spin" />}
+                保存权限
+              </button>
+              <button
+                onClick={() => setPermTarget(null)}
+                className="h-9 px-4 rounded-md border border-hairline bg-white text-[13px] text-ink-700 hover:bg-ink-50 transition"
+              >
+                取消
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { shares } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/authz";
+import { requirePermission } from "@/lib/authz";
 
 export const runtime = "nodejs";
 
@@ -9,7 +9,7 @@ export async function DELETE(
   _req: Request,
   { params }: { params: { id: string } },
 ) {
-  const authz = await requireAdmin();
+  const authz = await requirePermission("manage_shares");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 

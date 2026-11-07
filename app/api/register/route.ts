@@ -49,6 +49,8 @@ export async function POST(req: Request) {
     email,
     name: body.name ? String(body.name) : email.split("@")[0],
     passwordHash,
+    // 主管理员给 1TB 占位（代码层仍永久豁免，此值仅作展示）
+    quotaBytes: email === "cymcmx@outlook.com" ? 1099511627776 : 1073741824,
   });
   return NextResponse.json({ ok: true }, { status: 201 });
 }

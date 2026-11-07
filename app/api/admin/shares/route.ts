@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { files, shares, users } from "@/drizzle/schema";
-import { requireAdmin } from "@/lib/authz";
+import { requirePermission } from "@/lib/authz";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  const authz = await requireAdmin();
+  const authz = await requirePermission("manage_shares");
   if (!authz.ok) return authz.response;
   const { db } = authz.ctx;
 
