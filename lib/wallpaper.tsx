@@ -11,7 +11,14 @@ import {
 import { useSession } from "next-auth/react";
 import { isMainAdmin } from "@/lib/roles";
 
-export type WallpaperMode = "none" | "bing" | "random" | "picsum" | "dongman" | "custom";
+export type WallpaperMode =
+  | "none"
+  | "gallery"
+  | "bing"
+  | "random"
+  | "picsum"
+  | "dongman"
+  | "custom";
 
 export type RemoteSource = {
   id: Exclude<WallpaperMode, "none" | "custom">;
@@ -72,6 +79,8 @@ type WallpaperCtx = {
   error: string | null;
   setMode: (m: WallpaperMode) => void;
   setCustomUrl: (url: string) => void;
+  /** 选中内置图库的某张本地壁纸并立即应用 */
+  setGallery: (path: string) => void;
   /** 重新拉取当前远程源（daily 源一般不用，refreshable 源"换一张"） */
   refresh: (target?: WallpaperMode) => Promise<void>;
   uploadCustom: (file: File) => Promise<void>;
@@ -88,7 +97,15 @@ const LEGACY_BING_KEY = "cloud:wallpaper:bingUrl:v2";
 const LEGACY_BING_DATE_KEY = "cloud:wallpaper:bingDate";
 const LEGACY_RANDOM_KEY = "cloud:wallpaper:randomUrl";
 
-const MODES: WallpaperMode[] = ["none", "bing", "random", "picsum", "dongman", "custom"];
+const MODES: WallpaperMode[] = [
+  "none",
+  "gallery",
+  "bing",
+  "random",
+  "picsum",
+  "dongman",
+  "custom",
+];
 
 function readStoredMode(): WallpaperMode {
   if (typeof window === "undefined") return "none";
@@ -183,11 +200,14 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
   }, [mode, urls, dateCache]);
 
   // 同步 data-wallpaper 到 <html>，CSS 据此切换 body 背景透明
-  const resolvedUrl = isRemoteMode(mode)
-    ? (urls[mode] ?? null)
-    : mode === "custom"
-      ? customUrl
-      : null;
+  const resolvedUrl =
+    mode === "gallery"
+      ? (urls.gallery ?? null)
+      : isRemoteMode(mode)
+        ? (urls[mode] ?? null)
+        : mode === "custom"
+          ? customUrl
+          : null;
 
   useEffect(() => {
     if (mode !== "none" && resolvedUrl) {
@@ -202,13 +222,22 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(MODE_KEY, m);
   }, []);
 
-  // 二次元源仅主管理员可用：非主管理员的账号（含曾选过该源的用户）强制复位为无壁纸
+  // 所有远程随机源（必应/极简随机/Picsum/二次元）仅主管理员可用：
+  // 非主管理员（含曾选过这些源的用户）强制复位为无壁纸
   useEffect(() => {
     if (sessionStatus !== "authenticated") return;
-    if (mode === "dongman" && !isMainAdmin(session?.user?.email)) {
+    if (isRemoteMode(mode) && !isMainAdmin(session?.user?.email)) {
       setMode("none");
     }
   }, [sessionStatus, session, mode, setMode]);
+
+  const setGallery = useCallback(
+    (path: string) => {
+      persistUrls({ ...urls, gallery: path });
+      setMode("gallery");
+    },
+    [urls, setMode],
+  );
 
   const setCustomUrl = useCallback((url: string) => {
     setCustomUrlState(url);
@@ -244,6 +273,7 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
         error,
         setMode,
         setCustomUrl,
+        setGallery,
         refresh,
         uploadCustom,
       }}

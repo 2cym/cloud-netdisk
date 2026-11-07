@@ -13,6 +13,7 @@ import {
   sourceOf,
   type WallpaperMode,
 } from "@/lib/wallpaper";
+import { BUILT_IN_WALLPAPERS } from "@/lib/wallpaper-constants";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,9 @@ export default function SettingsPage() {
   const { material, setMaterial } = useMaterial();
   const {
     mode: wpMode,
+    url: wpUrl,
     setMode: setWpMode,
+    setGallery,
     uploadCustom,
     uploading,
     loading: wpLoading,
@@ -128,7 +131,10 @@ export default function SettingsPage() {
               </p>
               <div className="grid grid-cols-2 gap-3">
                 {WALLPAPER_MODES.filter(
-                  (w) => w.key !== "dongman" || isMainAdmin(sessionData?.user?.email),
+                  (w) =>
+                    w.key === "none" ||
+                    w.key === "custom" ||
+                    isMainAdmin(sessionData?.user?.email),
                 ).map((w) => {
                   const src =
                     w.key !== "none" && w.key !== "custom"
@@ -206,6 +212,40 @@ export default function SettingsPage() {
                   </button>
                 </div>
               )}
+
+              {/* 精选图库：内置高清壁纸，所有用户可用 */}
+              <div className="mt-6">
+                <h3 className="text-[13px] font-medium text-ink-900 mb-1">精选图库</h3>
+                <p className="text-[12px] text-ink-400 mb-3">
+                  内置 {BUILT_IN_WALLPAPERS.length} 张高清壁纸，点击即可设为全局背景。
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {BUILT_IN_WALLPAPERS.map((p) => {
+                    const selected = wpMode === "gallery" && wpUrl === p;
+                    return (
+                      <button
+                        key={p}
+                        onClick={() => setGallery(p)}
+                        className={cn(
+                          "relative aspect-video overflow-hidden rounded-lg border transition",
+                          selected
+                            ? "border-transparent ring-2 ring-black dark:ring-white"
+                            : "border-hairline hover:border-ink-300",
+                        )}
+                        aria-label={`设为壁纸 ${p.split("/").pop()}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={p}
+                          alt=""
+                          loading="lazy"
+                          className="absolute inset-0 size-full object-cover"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </section>
 
             {/* 材质 */}
