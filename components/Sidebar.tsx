@@ -12,11 +12,12 @@ import {
   Settings,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { closeMobileNav } from "@/components/MobileNav";
+import { FolderTree } from "@/components/FolderTree";
 
 type NavItem = { key: string; label: string; href: string; icon: LucideIcon };
 
@@ -91,27 +92,30 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="px-3 pt-2 flex-1">
+      <nav className="px-3 pt-2 flex-1 min-h-0 overflow-y-auto no-scrollbar">
         {items.map((it) => {
           const Icon = it.icon;
           const on = isActive(it.href);
           return (
-            <motion.button
-              key={it.key}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => {
-                closeMobileNav();
-                router.push(it.href);
-              }}
-              className={cn(
-                "w-full h-9 px-3 mb-0.5 inline-flex items-center gap-2.5 rounded-md text-[13px] transition",
-                "text-ink-600 hover:bg-ink-50",
-                on && "bg-ink-50 text-ink-950 font-medium",
-              )}
-            >
-              <Icon className="size-4" strokeWidth={1.8} />
-              <span>{it.label}</span>
-            </motion.button>
+            <Fragment key={it.key}>
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                onClick={() => {
+                  closeMobileNav();
+                  router.push(it.href);
+                }}
+                className={cn(
+                  "w-full h-9 px-3 mb-0.5 inline-flex items-center gap-2.5 rounded-md text-[13px] transition",
+                  "text-ink-600 hover:bg-ink-50",
+                  on && "bg-ink-50 text-ink-950 font-medium",
+                )}
+              >
+                <Icon className="size-4" strokeWidth={1.8} />
+                <span>{it.label}</span>
+              </motion.button>
+              {/* 文件夹树紧跟在「全部文件」下方 */}
+              {it.key === "drive" && <FolderTree />}
+            </Fragment>
           );
         })}
       </nav>

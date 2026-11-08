@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { SkeletonRow } from "@/components/ui/Skeleton";
 import { FileCard } from "@/components/FileCard";
 import { Sidebar } from "@/components/Sidebar";
@@ -32,14 +33,31 @@ const TYPE_FILTERS = [
 ] as const;
 
 export default function DrivePage() {
+  // useSearchParams 需要 Suspense 边界，否则静态预渲染会报 CSR bailout
+  return (
+    <Suspense fallback={null}>
+      <DriveView />
+    </Suspense>
+  );
+}
+
+function DriveView() {
   const { status } = useSession();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const folderId = searchParams.get("folderId");
   const [rows, setRows] = useState<FileRowDTO[] | null>(null);
-  const [parentId, setParentId] = useState<string | null>(null);
+  const [parentId, setParentId] = useState<string | null>(folderId);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [type, setType] = useState("");
   const [preview, setPreview] = useState<FileRowDTO | null>(null);
+
+  // 侧边栏文件夹树 / 浏览器前进后退都会改 URL，这里统一映射到 parentId
+  useEffect(() => {
+    setParentId(folderId);
+  }, [folderId]);
 
   // 300ms 防抖：停止输入 300ms 后才触发搜索
   useEffect(() => {
@@ -68,8 +86,9 @@ export default function DrivePage() {
   }, [status, parentId, debouncedQ, type, load]);
 
   function enter(id: string) {
-    setParentId(id);
-    history.pushState({ parentId: id }, "");
+    router.push(`/drive?folderId=${encodeURIComponent(id)}`);
+    // 通知侧边栏树同步高亮（树不订阅 URL，避免 useSearchParams 的静态渲染约束）
+    window.dispatchEvent(new Event("folder:active"));
   }
 
   async function createFolder() {
@@ -84,6 +103,7 @@ export default function DrivePage() {
     setBusy(false);
     void load(parentId, debouncedQ, type);
     refreshStats();
+    window.dispatchEvent(new Event("folders:refresh"));
   }
 
   async function remove(id: string) {
@@ -92,6 +112,7 @@ export default function DrivePage() {
     setBusy(false);
     void load(parentId, debouncedQ, type);
     refreshStats();
+    window.dispatchEvent(new Event("folders:refresh"));
   }
 
   function onUploaded() {
