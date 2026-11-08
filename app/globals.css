@@ -135,6 +135,19 @@ html[data-material="liquid"][data-lg="on"] .glass-surface {
   right: 16px;
 }
 
+/* 仅固定悬浮面板提示合成层，避免每帧重建 backdrop 层造成拖影 */
+.app-sidebar,
+.app-topbar {
+  will-change: transform;
+}
+
+.app-sidebar .glass-surface,
+.app-topbar .glass-surface {
+  will-change: backdrop-filter;
+  /* 提前建立独立合成层，滚动时不会与内容一起重绘 */
+  transform: translateZ(0);
+}
+
 /* 主内容区：为悬浮模块让位 */
 .app-content {
   padding-left: 272px;
@@ -250,6 +263,24 @@ html[data-wallpaper] .app-shell {
 @media (hover: none) {
   .touch-actions {
     opacity: 1 !important;
+  }
+
+  /* 移动端不渲染 WebGL，点按反馈交给最廉价的不透明度变化 */
+  .glass-surface button:active,
+  .glass-surface a:active,
+  .glass-surface [role="button"]:active {
+    opacity: 0.7;
+    transition: opacity 100ms ease;
+  }
+}
+
+/* 移动端：毛玻璃只保留最简 blur()，去掉 saturate 的额外色彩运算 */
+@media (max-width: 1023px) {
+  [data-material="frosted"] .glass-surface,
+  [data-material="liquid"] .glass-surface,
+  .glass-frosted {
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
   }
 }
 

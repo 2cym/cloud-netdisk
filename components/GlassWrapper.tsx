@@ -1,112 +1,273 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
 import {
-  LiquidGlassProvider,
-  useLiquidGlass,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  LiquidGlassHost,
   type BgRenderer,
-} from "@daniluk/liquid-glass-react";
+  type GlassComponentData,
+} from "@daniluk/liquid-glass";
 import { useTheme } from "next-themes";
 import { useMaterial } from "@/lib/material";
 import { useWallpaper } from "@/lib/wallpaper";
 
 /**
- * 着色器参数 —— 边缘高光与折射清晰可见，但不过度模糊：
- * - glassBlur 10：折射前轻度模糊背景，保留壁纸细节让折射可辨
- * - refr 4：物理斯涅尔折射（n=1.5，3.5 为物理值，略增强边缘透镜感）
- * - bezelWidth 22：边缘折射 + 高光带的宽度（px）
- * - specularOpacity 0.35：边缘锐利高光（库默认 0.15，按视觉规格加强）
- * - dispStr 0.05：边缘带上的宽泛位移，增强"液体"感
- * - edgeBlur 0.9：玻璃后方内容向边缘涂抹（库默认 0.85）
+ * 液态玻璃渲染参数（性能优先）。
+ *
+ * 关键项 bgCaptureInterval：
+ * 库默认 16ms —— 等于每帧都把壁纸重绘进 canvas 并 texImage2D 上传纹理，
+ * 4K 壁纸下这是最大的单帧开销，也是"高光不跟手"的根因。
+ * 这里改为 3000ms（静态壁纸无需每帧重采样），视觉零差异。
+ *
+ * glassBlur 保留 6（侧栏文字需要背景模糊才可读），
+ * edgeBlur / mergeOnOverlap 关闭：前者每帧多一次逐组件模糊 pass，
+ * 后者每帧对所有矩形做重叠合并计算，二者对观感贡献有限但成本很高。
  */
 const GLASS_PARAMS = {
-  glassBlur: 10,
   refr: 4,
   bezelWidth: 22,
   specularOpacity: 0.35,
   dispStr: 0.05,
-  edgeBlur: 0.9,
+  glassBlur: 6,
+  edgeBlur: 0,
+  mergeOnOverlap: false,
+  bgCaptureInterval: 3000,
 } as const;
 
+type Registry = {
+  register: (id: string, getData: () => GlassComponentData) => void;
+  unregister: (id: string) => void;
+};
+
+// 无 Provider 时返回 null，消费方自动降级为普通 DOM（不抛错）
+const GlassContext = createContext<Registry | null>(null);
+
 /**
- * WebGL 液态玻璃主机层。
- *
- * 架构说明（依据 @daniluk/liquid-glass-react 真实 API）：
- * - LiquidGlassProvider 渲染一块 fixed 全屏 WebGL canvas（z-index 10,
- *   pointer-events: none），玻璃只在注册元素的矩形内绘制；
- * - 背景纹理优先取壁纸 URL（bgImage，cover 绘制，每帧重绘参与折射），
- *   无壁纸时用 bgRenderer 绘制与 CSS 兜底一致的氛围渐变；
- * - 组件通过 useGlassSurface() 拿到 ref 挂到根元素上，元素需
- *   position: relative + z-index: 20 + 背景透明（由 globals.css 在
- *   html[data-lg="on"] 下自动处理）；
- * - WebGL 不可用时 provider 内部 try/catch 不会创建渲染器，同时这里把
- *   html[data-lg]="off" 写入 CSS，液态玻璃回退为纯 CSS 实现（globals.css
- *   中原有的 backdrop-filter 玻璃），保证界面永不"裸奔"。
- *
- * 注意：provider 必须 SSR 渲染（context 需在服务端可用，否则调用
- * useLiquidGlass 的组件在 SSR 时抛错）；WebGL 渲染本体只会在客户端
- * effect 中启动，等效于 ssr: false 的行为。
+ * 是否允许启用 WebGL 液态玻璃。
+ * 移动端（窄屏 / 触摸 / 粗指针）与"减弱动效"偏好一律禁用，彻底不创建着色器上下文。
  */
+function canUseWebGL(): boolean {
+  if (typeof window === "undefined") return false;
+
+  const mq = (q: string) => window.matchMedia?.(q).matches ?? false;
+
+  // 1. 移动端 / 触摸设备强制降级
+  if (window.innerWidth < 1024) return false;
+  if ((navigator.maxTouchPoints ?? 0) > 0) return false;
+  if (mq("(pointer: coarse)")) return false;
+
+  // 2. 尊重系统的"减弱动效"
+  if (mq("(prefers-reduced-motion: reduce)")) return false;
+
+  // 3. WebGL 能力探测
+  try {
+    const canvas = document.createElement("canvas");
+    return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
 export function GlassProvider({ children }: { children: ReactNode }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hostRef = useRef<LiquidGlassHost | null>(null);
+  const mapRef = useRef<Map<string, () => GlassComponentData>>(new Map());
+
   const { url } = useWallpaper();
   const { resolvedTheme } = useTheme();
+  const { material } = useMaterial();
 
+  const [capable, setCapable] = useState(false);
+
+  // 能力判定只在客户端执行一次，避免 SSR 与水合不一致
   useEffect(() => {
-    const canvas = document.createElement("canvas");
-    const ok = !!(
-      canvas.getContext("webgl2") ||
-      canvas.getContext("webgl") ||
-      canvas.getContext("experimental-webgl")
-    );
-    document.documentElement.dataset.lg = ok ? "on" : "off";
-    return () => {
-      delete document.documentElement.dataset.lg;
-    };
+    setCapable(canUseWebGL());
   }, []);
 
   const dark = resolvedTheme === "dark";
-  const bgRenderer: BgRenderer | undefined = url
-    ? undefined
-    : (ctx, w, h) => {
-        const g = ctx.createLinearGradient(0, 0, w, h);
-        if (dark) {
-          g.addColorStop(0, "#141821");
-          g.addColorStop(0.45, "#1c2433");
-          g.addColorStop(1, "#171d28");
-        } else {
-          g.addColorStop(0, "#eef2f7");
-          g.addColorStop(0.45, "#dde6f0");
-          g.addColorStop(1, "#e9eef6");
-        }
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-      };
+  const active = capable && material === "liquid";
+
+  const registry = useMemo<Registry>(
+    () => ({
+      register(id, getData) {
+        mapRef.current.set(id, getData);
+        hostRef.current?.register(id, getData);
+      },
+      unregister(id) {
+        mapRef.current.delete(id);
+        hostRef.current?.unregister(id);
+      },
+    }),
+    [],
+  );
+
+  // 创建 / 销毁渲染主机：非 liquid 材质或移动端时完全不创建，零 WebGL 开销
+  useEffect(() => {
+    const root = document.documentElement;
+
+    if (!active) {
+      delete root.dataset.lg;
+      return;
+    }
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let host: LiquidGlassHost | null = null;
+    try {
+      host = new LiquidGlassHost(canvas, {
+        params: { ...GLASS_PARAMS },
+        image: url ?? undefined,
+      });
+    } catch {
+      // 上下文创建失败：标记降级，CSS 毛玻璃接管
+      root.dataset.lg = "off";
+      return;
+    }
+
+    hostRef.current = host;
+    for (const [id, getData] of mapRef.current) host.register(id, getData);
+    root.dataset.lg = "on";
+
+    return () => {
+      root.dataset.lg = "off";
+      host?.destroy();
+      hostRef.current = null;
+    };
+    // url / 主题变化不重建主机，见下方同步 effect
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  // 壁纸 / 主题变化：只换背景源，不重建 WebGL 上下文
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    if (url) {
+      host.background.setImage(url);
+      host.background.setRenderer(null);
+    } else {
+      host.background.setImage(null);
+      host.background.setRenderer(makeAmbientRenderer(dark));
+    }
+  }, [url, dark, active]);
 
   return (
-    <LiquidGlassProvider
-      bgImage={url ?? undefined}
-      bgRenderer={bgRenderer}
-      params={{ ...GLASS_PARAMS }}
-    >
+    <GlassContext.Provider value={registry}>
+      {active && (
+        <canvas
+          ref={canvasRef}
+          style={{
+            position: "fixed",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none",
+            zIndex: 10,
+          }}
+        />
+      )}
       {children}
-    </LiquidGlassProvider>
+    </GlassContext.Provider>
   );
 }
 
+/** 无壁纸时的氛围渐变（与 CSS 兜底配色一致） */
+function makeAmbientRenderer(dark: boolean): BgRenderer {
+  return (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    if (dark) {
+      g.addColorStop(0, "#141821");
+      g.addColorStop(0.45, "#1c2433");
+      g.addColorStop(1, "#171d28");
+    } else {
+      g.addColorStop(0, "#eef2f7");
+      g.addColorStop(0.45, "#dde6f0");
+      g.addColorStop(1, "#e9eef6");
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  };
+}
+
 /**
- * 把任意元素注册为液态玻璃表面（材质非 liquid 时 thickness=0 即不绘制，
- * 元素外观完全交给既有 CSS 材质系统）。
+ * 把元素注册为液态玻璃表面。
  *
- * @param borderRadius 玻璃圆角（px），默认 20；侧边栏/顶栏等直角面板传 0。
+ * 性能要点：`getData` 每帧都会被渲染循环调用，因此这里用缓存的 DOMRect，
+ * 只在挂载、窗口尺寸变化、滚动时重新测量，避免每帧 9 次
+ * `getBoundingClientRect` 造成的强制重排。
  */
 export function useGlassSurface<T extends HTMLElement = HTMLElement>(
   borderRadius = 20,
 ) {
   const { material } = useMaterial();
-  const { ref } = useLiquidGlass({
-    borderRadius,
-    thickness: material === "liquid" ? 1 : 0,
-  });
-  // 库返回 RefObject<HTMLElement | null>，收敛为具体的元素类型便于挂载
+  const registry = useContext(GlassContext);
+  const id = useId();
+  const ref = useRef<T>(null);
+
+  const radiusRef = useRef(borderRadius);
+  radiusRef.current = borderRadius;
+
+  const thicknessRef = useRef(material === "liquid" ? 1 : 0);
+  thicknessRef.current = material === "liquid" ? 1 : 0;
+
+  useEffect(() => {
+    if (!registry) return;
+
+    let rect = new DOMRect(0, 0, 0, 0);
+    let dirty = true;
+
+    const measure = () => {
+      const el = ref.current;
+      rect = el ? el.getBoundingClientRect() : new DOMRect(0, 0, 0, 0);
+      dirty = false;
+    };
+
+    const markDirty = () => {
+      dirty = true;
+    };
+
+    // 首帧布局完成后再测量，避免拿到 0 尺寸
+    const raf = requestAnimationFrame(measure);
+    window.addEventListener("resize", markDirty, { passive: true });
+    window.addEventListener("scroll", markDirty, { passive: true, capture: true });
+
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(markDirty) : null;
+    if (ro && ref.current) ro.observe(ref.current);
+
+    const getData = (): GlassComponentData => {
+      if (dirty) measure();
+      return {
+        id,
+        rect,
+        borderRadius: radiusRef.current,
+        blendK: 60,
+        locked: false,
+        thickness: thicknessRef.current,
+        layer: 0,
+        pressed: false,
+      };
+    };
+
+    registry.register(id, getData);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", markDirty);
+      window.removeEventListener("scroll", markDirty, true);
+      ro?.disconnect();
+      registry.unregister(id);
+    };
+  }, [registry, id]);
+
   return ref as React.RefObject<T>;
 }
