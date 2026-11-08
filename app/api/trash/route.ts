@@ -80,10 +80,23 @@ export async function DELETE() {
   await db.batch(statements as never);
 
   if (rows.some((r) => r.r2Key)) {
+    // 秒传会让多条记录共享同一 r2Key：先查全库是否仍有引用，再决定是否物理删除
+    const allKeys = [...new Set(rows.map((r) => r.r2Key).filter(Boolean) as string[])];
+    const stillUsed = new Set<string>();
+    for (let i = 0; i < allKeys.length; i += 50) {
+      const slice = allKeys.slice(i, i + 50);
+      const refs = await db
+        .select({ k: files.r2Key })
+        .from(files)
+        .where(inArray(files.r2Key, slice))
+        .all();
+      for (const r of refs) if (r.k) stillUsed.add(r.k);
+    }
+
     // 按节点分组物理删除：不同节点用各自的 storage 客户端
     const byNode = new Map<string | null, string[]>();
     for (const r of rows) {
-      if (!r.r2Key) continue;
+      if (!r.r2Key || stillUsed.has(r.r2Key)) continue;
       const list = byNode.get(r.nodeId ?? null) ?? [];
       list.push(r.r2Key);
       byNode.set(r.nodeId ?? null, list);

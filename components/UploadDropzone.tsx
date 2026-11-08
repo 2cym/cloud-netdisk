@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, X } from "lucide-react";
+import { computeFileHash } from "@/lib/hash-client";
 
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const SMALL_FILE_LIMIT = 10 * 1024 * 1024; // 10MB 以下走单文件
@@ -16,6 +17,8 @@ type Job = {
   total: number;
   status: "pending" | "done" | "error" | "cancelled";
   mode: "single" | "multipart";
+  phase: "hashing" | "uploading";
+  instant?: boolean;
   error?: string;
 };
 
@@ -40,12 +43,13 @@ export function UploadDropzone({
   }, []);
 
   // ---------- 单文件上传（<10MB，XHR 有进度） ----------
-  function uploadSingle(id: string, file: File): Promise<void> {
+  function uploadSingle(id: string, file: File, hash: string): Promise<void> {
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhrRef.current.set(id, xhr);
       const q = new URLSearchParams({ name: file.name });
       if (parentId) q.set("parentId", parentId);
+      if (hash) q.set("hash", hash);
       xhr.open("PUT", `/api/upload?${q.toString()}`);
       xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
 
@@ -86,7 +90,7 @@ export function UploadDropzone({
   }
 
   // ---------- 分片上传（>=10MB，并发3） ----------
-  async function uploadMultipart(id: string, file: File): Promise<void> {
+  async function uploadMultipart(id: string, file: File, hash: string): Promise<void> {
     try {
       // 1. init
       const initRes = await fetch("/api/upload/init", {
@@ -181,6 +185,7 @@ export function UploadDropzone({
           mime: file.type || "application/octet-stream",
           size: file.size,
           parentId,
+          hash,
         }),
       });
       if (!compRes.ok) throw new Error("合并分片失败");
@@ -194,20 +199,94 @@ export function UploadDropzone({
     }
   }
 
-  const uploadOne = (file: File) => {
-      const id = `${file.name}-${file.size}-${crypto.randomUUID()}`;
-      const mode: Job["mode"] = file.size >= SMALL_FILE_LIMIT ? "multipart" : "single";
-      cancelRef.current.set(id, false);
-      setJobs((prev) => [
-        ...prev,
-        { id, name: file.name, loaded: 0, total: file.size, status: "pending", mode },
-      ]);
+  const uploadOne = async (file: File) => {
+    const id = `${file.name}-${file.size}-${crypto.randomUUID()}`;
+    const mode: Job["mode"] = file.size >= SMALL_FILE_LIMIT ? "multipart" : "single";
+    cancelRef.current.set(id, false);
+    setJobs((prev) => [
+      ...prev,
+      {
+        id,
+        name: file.name,
+        loaded: 0,
+        total: file.size,
+        status: "pending",
+        mode,
+        phase: "hashing",
+      },
+    ]);
 
-      if (mode === "single") {
-        return uploadSingle(id, file);
+    // 1. Web Worker 计算 SHA-256（不阻塞主线程，分块读取）
+    let hash = "";
+    try {
+      hash = await computeFileHash(file, (loaded) => {
+        if (!cancelRef.current.get(id)) update(id, { loaded });
+      });
+    } catch {
+      // 哈希失败不阻断上传，退化为普通上传（hash 为空，服务端不记录）
+    }
+
+    if (cancelRef.current.get(id)) {
+      update(id, { status: "cancelled" });
+      return;
+    }
+
+    // 2. 秒传校验：命中则直接插入记录并瞬间完成
+    if (hash) {
+      try {
+        const res = await fetch("/api/upload/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hash,
+            name: file.name,
+            size: file.size,
+            mime: file.type || "application/octet-stream",
+            parentId,
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          exists?: boolean;
+          error?: string;
+        } | null;
+
+        if (res.ok && data?.exists) {
+          update(id, {
+            status: "done",
+            loaded: file.size,
+            instant: true,
+            phase: "uploading",
+          });
+          return;
+        }
+        if (!res.ok) {
+          // 重名 / 配额不足属于确定性失败，直接提示，不再走上传
+          if (data?.error === "name_exists" || res.status === 403) {
+            update(id, {
+              status: "error",
+              error: data?.error === "name_exists" ? "同名文件已存在" : data?.error || "上传失败",
+            });
+            return;
+          }
+          // 其它错误忽略，继续正常上传兜底
+        }
+      } catch {
+        // 校验接口异常：继续正常上传
       }
-      return uploadMultipart(id, file);
-    };
+    }
+
+    if (cancelRef.current.get(id)) {
+      update(id, { status: "cancelled" });
+      return;
+    }
+
+    // 3. 正常上传（进度条从 0 重新开始）
+    update(id, { phase: "uploading", loaded: 0 });
+    if (mode === "single") {
+      return uploadSingle(id, file, hash);
+    }
+    return uploadMultipart(id, file, hash);
+  };
 
   async function handleFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
@@ -334,10 +413,14 @@ function UploadProgress({
             {job.status === "error"
               ? job.error || "失败"
               : job.status === "done"
-                ? "完成"
+                ? job.instant
+                  ? "秒传完成"
+                  : "完成"
                 : job.status === "cancelled"
                   ? "已取消"
-                  : `${pct}%`}
+                  : job.phase === "hashing"
+                    ? `校验中 ${pct}%`
+                    : `${pct}%`}
           </span>
         </span>
       </div>

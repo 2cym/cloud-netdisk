@@ -27,6 +27,10 @@ export async function PUT(req: Request) {
     const mime = req.headers.get("content-type") || "application/octet-stream";
     const userId = session.user.id;
 
+    // 前端 Web Worker 计算的 SHA-256（非法值直接丢弃，不阻断上传）
+    const hashParam = (url.searchParams.get("hash") ?? "").trim().toLowerCase();
+    const hash = /^[a-f0-9]{64}$/.test(hashParam) ? hashParam : null;
+
     if (!name) {
       return NextResponse.json({ error: "name_required" }, { status: 400 });
     }
@@ -93,6 +97,7 @@ export async function PUT(req: Request) {
         mime,
         r2Key: key,
         nodeId,
+        hash,
         createdAt: now,
         updatedAt: now,
       });

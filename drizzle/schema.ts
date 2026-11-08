@@ -63,6 +63,8 @@ export const files = sqliteTable(
     mime: text("mime"),
     r2Key: text("r2_key"),
     nodeId: text("node_id"),
+    // 文件内容 SHA-256（小写十六进制），用于秒传去重；历史数据为 null
+    hash: text("hash"),
     isDeleted: integer("is_deleted", { mode: "boolean" }).notNull().default(false),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })
@@ -74,6 +76,7 @@ export const files = sqliteTable(
   },
   (t) => ({
     userParentIdx: index("idx_files_user_parent").on(t.userId, t.parentId),
+    hashIdx: index("idx_files_hash").on(t.hash),
   }),
 );
 

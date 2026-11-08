@@ -26,6 +26,7 @@ export async function POST(req: Request) {
       mime?: string;
       size?: number;
       parentId?: string | null;
+      hash?: string;
     } | null;
 
     if (!body?.key || !body?.uploadId || !Array.isArray(body.parts) || body.parts.length === 0 || !body.filename) {
@@ -58,6 +59,8 @@ export async function POST(req: Request) {
 
     // 合并成功，写 files 表
     const now = new Date();
+    const hashParam = String(body.hash ?? "").trim().toLowerCase();
+    const hash = /^[a-f0-9]{64}$/.test(hashParam) ? hashParam : null;
     await db.insert(files).values({
       id: sess.id,
       userId,
@@ -68,6 +71,7 @@ export async function POST(req: Request) {
       mime: body.mime ?? "application/octet-stream",
       r2Key: body.key,
       nodeId: sess.nodeId,
+      hash,
       createdAt: now,
       updatedAt: now,
     });

@@ -98,17 +98,8 @@ export async function DELETE(
         objects: row.r2Key ? [{ key: row.r2Key, nodeId: row.nodeId ?? null }] : [],
       };
 
-  // 先物理删除 B2 对象（逐个删除，失败只记录不中断）
-  for (const it of objects) {
-    try {
-      const storage = await getStorageForNode(db, e, it.nodeId);
-      await storage.remove(it.key);
-    } catch (err) {
-      console.error(`删除 B2 对象失败: ${it.key}`, err);
-    }
-  }
-
-  // 再删 D1 数据库记录
+  // 先删 D1 记录，再判断 B2 对象是否仍被其他记录引用。
+  // 秒传会让多条 files 记录共享同一 r2Key，直接物理删除会打断其他用户的文件。
   const statements = [];
   for (let i = 0; i < ids.length; i += CHUNK) {
     const slice = ids.slice(i, i + CHUNK);
@@ -119,6 +110,30 @@ export async function DELETE(
     );
   }
   await db.batch(statements as never);
+
+  // 统计仍被引用的 key（全库范围，不限当前用户）
+  const keys = [...new Set(objects.map((o) => o.key))];
+  const stillUsed = new Set<string>();
+  for (let i = 0; i < keys.length; i += CHUNK) {
+    const slice = keys.slice(i, i + CHUNK);
+    const refs = await db
+      .select({ k: files.r2Key })
+      .from(files)
+      .where(inArray(files.r2Key, slice))
+      .all();
+    for (const r of refs) if (r.k) stillUsed.add(r.k);
+  }
+
+  // 仅删除无任何引用残留的对象，失败只记录不中断
+  for (const it of objects) {
+    if (stillUsed.has(it.key)) continue;
+    try {
+      const storage = await getStorageForNode(db, e, it.nodeId);
+      await storage.remove(it.key);
+    } catch (err) {
+      console.error(`删除 B2 对象失败: ${it.key}`, err);
+    }
+  }
 
   return NextResponse.json({ ok: true, deleted: ids.length });
 }
