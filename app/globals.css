@@ -84,7 +84,9 @@ html[data-wallpaper] body {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
 }
 
-.dark [data-material="frosted"] .glass-surface,
+/* 注意：data-material 与 .dark 同在 <html> 上，必须用复合选择器 .dark[data-material]，
+ * 写成后代选择器 .dark [data-material] 永远匹配不到（这是暗色玻璃变灰块的根因）。 */
+.dark[data-material="frosted"] .glass-surface,
 .dark .glass-frosted {
   background: rgba(30, 30, 30, calc(var(--glass-opacity, 50) / 100));
 }
@@ -102,7 +104,7 @@ html[data-wallpaper] body {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
 }
 
-.dark [data-material="liquid"] .glass-surface {
+.dark[data-material="liquid"] .glass-surface {
   background: rgba(30, 30, 30, calc(var(--glass-opacity, 50) / 100));
 }
 

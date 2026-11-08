@@ -245,7 +245,7 @@ export default function SettingsPage() {
                         key={p}
                         onClick={() => setGallery(p)}
                         className={cn(
-                          "relative aspect-video overflow-hidden rounded-lg border transition",
+                          "relative w-full min-w-0 aspect-video overflow-hidden rounded-lg border transition",
                           selected
                             ? "border-transparent ring-2 ring-black dark:ring-white"
                             : "border-hairline hover:border-ink-300",
