@@ -140,7 +140,7 @@ function DriveView() {
           onSearchChange={setSearch}
         />
       </div>
-      <main className="app-content px-3 sm:px-6 pb-16">
+      <main className="app-content pr-3 sm:pr-6 pb-16">
         <div className="max-w-[1100px] mx-auto">
           <UploadDropzone parentId={parentId} onUploaded={onUploaded} />
 

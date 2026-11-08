@@ -106,7 +106,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <main className="app-content px-3 sm:px-6 pb-16">
+      <main className="app-content pr-3 sm:pr-6 pb-16">
         <div className="max-w-[640px] mx-auto space-y-10">
             {/* 外观模式 */}
             <section>

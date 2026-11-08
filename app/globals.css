@@ -151,8 +151,10 @@ html[data-material="liquid"][data-lg="on"] .glass-surface {
   transform: translateZ(0);
 }
 
-/* 主内容区：为悬浮模块让位 */
-.app-content {
+/* 主内容区：为悬浮模块让位
+ * 用 main.app-content 提升权重：Tailwind 的响应式工具类（如 sm:px-6）
+ * 在产物中排在自定义规则之后，同权重会反向覆盖 padding-left。 */
+main.app-content {
   padding-left: 272px;
   padding-top: 96px;
 }
@@ -257,14 +259,13 @@ html[data-wallpaper] .app-shell {
     top: 8px;
   }
 
-  .app-content {
+  main.app-content {
     padding-left: 8px;
-    padding-right: 8px;
     padding-top: 84px;
   }
 
   /* 后台无顶部导航栏：仍保留 72px 顶部留白，避免标题贴住屏幕顶端 */
-  .app-content.admin-content {
+  main.app-content.admin-content {
     padding-top: 72px;
   }
 
@@ -276,7 +277,7 @@ html[data-wallpaper] .app-shell {
 
 /* 桌面端后台：显式声明顶部留白，避免被工具类或后续规则覆盖 */
 @media (min-width: 1024px) {
-  .app-content.admin-content {
+  main.app-content.admin-content {
     padding-top: 96px;
   }
 }

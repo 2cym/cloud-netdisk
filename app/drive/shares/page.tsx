@@ -72,7 +72,7 @@ export default function SharesPage() {
         </div>
       </div>
 
-      <main className="app-content px-3 sm:px-6 pb-16">
+      <main className="app-content pr-3 sm:pr-6 pb-16">
         <div className="max-w-[1100px] mx-auto">
           <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
               <div className="grid grid-cols-[1fr_64px_96px] lg:grid-cols-[1fr_110px_90px_150px_120px] px-3 lg:px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">

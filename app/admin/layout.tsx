@@ -156,7 +156,7 @@ export default function AdminLayout({
         </aside>
       </div>
 
-      <main className="app-content admin-content min-w-0 px-3 sm:px-6 pb-8">
+      <main className="app-content admin-content min-w-0 pr-3 sm:pr-6 pb-8">
         <div className="lg:hidden mb-4">
           <MobileNavToggle />
         </div>
