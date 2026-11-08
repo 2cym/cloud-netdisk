@@ -263,14 +263,21 @@ html[data-wallpaper] .app-shell {
     padding-top: 84px;
   }
 
-  /* 后台没有顶部导航栏，不需要为它留白 */
+  /* 后台无顶部导航栏：仍保留 72px 顶部留白，避免标题贴住屏幕顶端 */
   .app-content.admin-content {
-    padding-top: 16px;
+    padding-top: 72px;
   }
 
   /* 后台表格列数多：保持列宽，卡片内横向滚动，避免挤压变形 */
   .admin-scroll > * {
     min-width: 760px;
+  }
+}
+
+/* 桌面端后台：显式声明顶部留白，避免被工具类或后续规则覆盖 */
+@media (min-width: 1024px) {
+  .app-content.admin-content {
+    padding-top: 96px;
   }
 }
 

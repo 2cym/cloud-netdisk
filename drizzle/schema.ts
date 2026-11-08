@@ -19,6 +19,8 @@ export const users = sqliteTable("users", {
   quotaBytes: integer("quota_bytes").notNull().default(1073741824),
   // 细粒度权限（RBAC）：JSON 字符串数组，见 lib/permissions.ts；空数组 = 旧版管理员默认全权限
   permissions: text("permissions").notNull().default("[]"),
+  // 开放 API 令牌（Bearer），形如 sk_xxx；首次调用 /api/open/login 时生成并长期复用
+  apiToken: text("api_token").unique(),
 });
 
 export const accounts = sqliteTable("accounts", {

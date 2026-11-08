@@ -122,7 +122,7 @@ export default function AdminLayout({
           管理后台
         </div>
 
-        <nav className="px-3 flex-1">
+        <nav className="px-3 flex-1 min-h-0 overflow-y-auto no-scrollbar">
           {menus.map((m) => {
             const Icon = m.icon;
             const on = pathname === m.href || pathname.startsWith(`${m.href}/`);
@@ -132,13 +132,13 @@ export default function AdminLayout({
                 href={m.href}
                 onClick={() => closeMobileNav()}
                 className={cn(
-                  "w-full h-9 px-3 mb-0.5 inline-flex items-center gap-2.5 rounded-md text-[13px] transition",
+                  "w-full h-9 px-3 mb-0.5 flex items-center gap-2.5 rounded-md text-[13px] transition",
                   "text-ink-600 hover:bg-ink-50",
                   on && "bg-ink-50 text-ink-950 font-medium",
                 )}
               >
-                <Icon className="size-4" strokeWidth={1.8} />
-                {m.label}
+                <Icon className="size-4 shrink-0" strokeWidth={1.8} />
+                <span className="truncate">{m.label}</span>
               </Link>
             );
           })}
@@ -147,10 +147,10 @@ export default function AdminLayout({
         <div className="px-3 py-3 border-t border-hairline">
           <Link
             href="/drive"
-            className="w-full h-9 px-3 inline-flex items-center gap-2.5 rounded-md text-[13px] text-ink-600 hover:bg-ink-50 transition"
+            className="w-full h-9 px-3 flex items-center gap-2.5 rounded-md text-[13px] text-ink-600 hover:bg-ink-50 transition"
           >
-            <ArrowLeft className="size-4" strokeWidth={1.8} />
-            返回我的网盘
+            <ArrowLeft className="size-4 shrink-0" strokeWidth={1.8} />
+            <span className="truncate">返回我的网盘</span>
           </Link>
         </div>
         </aside>

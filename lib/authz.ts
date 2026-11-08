@@ -85,3 +85,49 @@ export async function requirePermission(
 
   return { ok: true, ctx: { e, db, userId, email: row.email } };
 }
+
+// ---------- 开放 API（Bearer Token + Cookie 双兼容） ----------
+
+function bearerToken(req: Request): string | null {
+  const header = req.headers.get("authorization");
+  if (!header) return null;
+  const matched = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return matched ? matched[1].trim() : null;
+}
+
+/**
+ * 开放 API 鉴权：
+ * - 优先解析 `Authorization: Bearer sk_...`，按 token 查用户；
+ * - 无 Bearer 时回落到 Cookie 会话，Web 端与脚本可共用同一套接口。
+ * 与 requireAdmin 一样以数据库为准，封禁立即生效。
+ */
+export async function requireApiUser(
+  req: Request,
+): Promise<RequireAdminResult> {
+  const { env } = await getCloudflareContext({ async: true });
+  const e = env as unknown as Env;
+
+  const token = bearerToken(req);
+  if (token) {
+    const db = getDb(e);
+    const row = await db
+      .select({ id: users.id, email: users.email, isBanned: users.isBanned })
+      .from(users)
+      .where(eq(users.apiToken, token))
+      .get();
+
+    if (!row || row.isBanned) return { ok: false, response: unauthorized() };
+    return { ok: true, ctx: { e, db, userId: row.id, email: row.email } };
+  }
+
+  const { auth } = createAuth(e);
+  const session = await auth();
+  const userId = session?.user?.id ?? null;
+  if (!userId) return { ok: false, response: unauthorized() };
+
+  const { db, row } = await loadUser(userId, e);
+  if (!row) return { ok: false, response: unauthorized() };
+  if (row.isBanned) return { ok: false, response: forbidden() };
+
+  return { ok: true, ctx: { e, db, userId, email: row.email } };
+}

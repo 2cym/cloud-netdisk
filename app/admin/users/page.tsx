@@ -29,6 +29,8 @@ type AdminUser = {
 
 type Action = "ban" | "unban" | "promote" | "demote";
 
+// 列定义是唯一事实来源：GRID 的轨道数必须与 COLUMNS 长度一致（当前 5 列）
+const COLUMNS = ["邮箱", "角色", "空间用量", "状态", "操作"] as const;
 const GRID = "grid grid-cols-[1fr_130px_190px_90px_250px]";
 
 const ERROR_TEXT: Record<string, string> = {
@@ -188,12 +190,17 @@ export default function AdminUsersPage() {
       )}
 
       <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
-        <div className={cn(GRID, "px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500")}>
-          <span>邮箱</span>
-          <span>角色</span>
-          <span>空间用量</span>
-          <span>状态</span>
-          <span>操作</span>
+        <div
+          className={cn(
+            GRID,
+            "px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500",
+          )}
+        >
+          {COLUMNS.map((label) => (
+            <span key={label} className="whitespace-nowrap">
+              {label}
+            </span>
+          ))}
         </div>
 
         {rows === null && (
