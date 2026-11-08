@@ -30,7 +30,18 @@ export function FileCard({
         role="button"
         title={file.isFolder ? "打开文件夹" : "预览"}
       >
-        <Icon className="size-4 shrink-0 text-ink-400" strokeWidth={1.8} />
+        {!file.isFolder && file.thumbnailKey ? (
+          // 前端 Canvas 生成的缩略图：正方形裁剪，未加载完成前保留底色避免闪烁
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/thumbnail/${file.id}`}
+            alt=""
+            loading="lazy"
+            className="size-6 shrink-0 rounded object-cover bg-ink-100"
+          />
+        ) : (
+          <Icon className="size-4 shrink-0 text-ink-400" strokeWidth={1.8} />
+        )}
         <span className="truncate text-ink-900 group-hover:underline">
           {file.name}
         </span>

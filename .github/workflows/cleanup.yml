@@ -1,0 +1,27 @@
+name: netdisk-cleanup
+
+# 每天北京时间 02:00 清理回收站（GitHub Actions 使用 UTC，18:00 UTC = 次日 02:00 CST）
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  # 支持手动触发，便于验证
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call cleanup endpoint
+        env:
+          BASE_URL: ${{ secrets.NETDISK_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BASE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "缺少 NETDISK_BASE_URL 或 CRON_SECRET 仓库密钥"
+            exit 1
+          fi
+          curl -fsS -X POST "$BASE_URL/api/cron/cleanup" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 300

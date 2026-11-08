@@ -67,6 +67,8 @@ export const files = sqliteTable(
     hash: text("hash"),
     // WebDAV 写锁状态：由 webdav_locks 维护，便于快速判断
     isLocked: integer("is_locked", { mode: "boolean" }).notNull().default(false),
+    // 前端 Canvas 生成的缩略图对象键（图片/视频）；无缩略图为 null
+    thumbnailKey: text("thumbnail_key"),
     isDeleted: integer("is_deleted", { mode: "boolean" }).notNull().default(false),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })

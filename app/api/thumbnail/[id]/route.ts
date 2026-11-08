@@ -1,0 +1,104 @@
+export const runtime = "nodejs";
+
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, eq } from "drizzle-orm";
+import { getDb, type Env } from "@/lib/db";
+import { files } from "@/drizzle/schema";
+import { createAuth } from "@/lib/auth";
+import { getStorageForNode } from "@/lib/storage-nodes";
+
+/** 缩略图上限 512KB：200×200 JPEG 正常不超过 30KB，留足余量但不接受异常大包 */
+const MAX_THUMB_BYTES = 512 * 1024;
+
+async function resolveUser() {
+  const { env } = await getCloudflareContext({ async: true });
+  const e = env as unknown as Env;
+  const { auth } = createAuth(e);
+  const session = await auth();
+  return {
+    e,
+    userId: session?.user?.id ?? null,
+  };
+}
+
+export async function GET(
+  _req: Request,
+  { params }: { params: { id: string } },
+) {
+  const { e, userId } = await resolveUser();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const db = getDb(e);
+  const row = await db
+    .select({ thumbnailKey: files.thumbnailKey, nodeId: files.nodeId })
+    .from(files)
+    .where(and(eq(files.id, params.id), eq(files.userId, userId)))
+    .get();
+
+  if (!row?.thumbnailKey) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  const storage = await getStorageForNode(db, e, row.nodeId);
+  const upstream = await storage.getObject(row.thumbnailKey);
+  if (!upstream.ok || !upstream.body) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  const headers = new Headers();
+  headers.set("Content-Type", "image/jpeg");
+  const len = upstream.headers.get("content-length");
+  if (len) headers.set("Content-Length", len);
+  // 缩略图内容不可变（文件名含 fileId），可长期缓存；
+  // 用 private 而非 public：URL 可被猜测，避免中间缓存把私有资源缓存给他人。
+  headers.set("Cache-Control", "private, max-age=31536000, immutable");
+
+  return new Response(upstream.body, { headers });
+}
+
+export async function PUT(
+  req: Request,
+  { params }: { params: { id: string } },
+) {
+  const { e, userId } = await resolveUser();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const len = Number(req.headers.get("content-length") || 0);
+  if (!len || len > MAX_THUMB_BYTES) {
+    return NextResponse.json({ error: "invalid_size" }, { status: 413 });
+  }
+  if (!req.body) {
+    return NextResponse.json({ error: "empty_body" }, { status: 400 });
+  }
+
+  const db = getDb(e);
+  const row = await db
+    .select({ id: files.id, nodeId: files.nodeId, isFolder: files.isFolder })
+    .from(files)
+    .where(and(eq(files.id, params.id), eq(files.userId, userId)))
+    .get();
+
+  if (!row || row.isFolder) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  // 与主文件同节点，保证同一桶内可被一次读取命中
+  const storage = await getStorageForNode(db, e, row.nodeId);
+  const key = `thumb_${row.id}.jpg`;
+
+  try {
+    await storage.put(key, req.body, "image/jpeg", len);
+  } catch (err) {
+    console.error("[thumbnail] 写入失败", err);
+    return NextResponse.json({ error: "storage_failed" }, { status: 502 });
+  }
+
+  await db
+    .update(files)
+    .set({ thumbnailKey: key })
+    .where(eq(files.id, row.id))
+    .run();
+
+  return NextResponse.json({ ok: true, thumbnailKey: key });
+}

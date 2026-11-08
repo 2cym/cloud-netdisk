@@ -19,6 +19,7 @@ export type FileRowDTO = {
   size: number;
   mime: string | null;
   r2Key: string | null;
+  thumbnailKey: string | null;
   createdAt: string;
   updatedAt: string;
 };

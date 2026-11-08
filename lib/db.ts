@@ -10,6 +10,8 @@ export type Env = {
   B2_ACCESS_KEY_ID: string;
   B2_SECRET_ACCESS_KEY: string;
   B2_BUCKET_NAME: string;
+  // 定时清理接口的共享密钥（wrangler secret 注入）
+  CRON_SECRET?: string;
 };
 
 export function getDb(env: Env) {

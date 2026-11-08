@@ -283,8 +283,9 @@ async function onPut(
         r2Key: key,
         nodeId: nodeIdForWrite,
         updatedAt: now,
-        // 内容已变，旧 SHA-256 失效：置空避免秒传把旧内容错配给他人
+        // 内容已变，旧 SHA-256 与旧缩略图都失效
         hash: null,
+        thumbnailKey: null,
       })
       .where(eq(files.id, existing.id))
       .run();
@@ -517,6 +518,8 @@ async function copyNode(
     r2Key: key,
     nodeId: src.nodeId,
     hash: src.hash,
+    // 内容一致，缩略图对象可共享（删除时有引用检查兜底）
+    thumbnailKey: src.thumbnailKey,
     createdAt: now,
     updatedAt: now,
   });

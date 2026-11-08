@@ -114,6 +114,8 @@ export async function POST(req: Request) {
       r2Key: source.r2Key,
       nodeId: source.nodeId,
       hash,
+      // 内容完全相同，直接复用源文件的缩略图对象
+      thumbnailKey: source.thumbnailKey,
       createdAt: now,
       updatedAt: now,
     });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FolderUp, UploadCloud, X } from "lucide-react";
 import { computeFileHash } from "@/lib/hash-client";
+import { canThumbnail, generateThumbnail, uploadThumbnail } from "@/lib/thumbnail";
 
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const SMALL_FILE_LIMIT = 10 * 1024 * 1024; // 10MB 以下走单文件
@@ -111,9 +112,10 @@ export function UploadDropzone({
     file: File,
     hash: string,
     targetParentId: string | null,
-  ): Promise<void> {
+  ): Promise<string | null> {
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
+      let createdId: string | null = null;
       xhrRef.current.set(id, xhr);
       const q = new URLSearchParams({ name: file.name });
       if (targetParentId) q.set("parentId", targetParentId);
@@ -130,6 +132,11 @@ export function UploadDropzone({
         xhrRef.current.delete(id);
         if (xhr.status >= 200 && xhr.status < 300) {
           update(id, { status: "done", loaded: file.size });
+          try {
+            createdId = (JSON.parse(xhr.responseText) as { id?: string }).id ?? null;
+          } catch {
+            createdId = null;
+          }
         } else if (cancelRef.current.get(id)) {
           update(id, { status: "cancelled" });
         } else {
@@ -140,18 +147,18 @@ export function UploadDropzone({
           } catch {}
           update(id, { status: "error", error: msg });
         }
-        resolve();
+        resolve(createdId);
       };
       xhr.onerror = () => {
         xhrRef.current.delete(id);
         if (cancelRef.current.get(id)) update(id, { status: "cancelled" });
         else update(id, { status: "error", error: "网络错误" });
-        resolve();
+        resolve(null);
       };
       xhr.onabort = () => {
         xhrRef.current.delete(id);
         update(id, { status: "cancelled" });
-        resolve();
+        resolve(null);
       };
       xhr.send(file);
     });
@@ -163,7 +170,7 @@ export function UploadDropzone({
     file: File,
     hash: string,
     targetParentId: string | null,
-  ): Promise<void> {
+  ): Promise<string | null> {
     try {
       // 1. init
       const initRes = await fetch("/api/upload/init", {
@@ -238,7 +245,7 @@ export function UploadDropzone({
             body: JSON.stringify({ key, uploadId }),
           });
         } catch {}
-        return;
+        return null;
       }
 
       // 校验所有分片都传完了
@@ -262,13 +269,18 @@ export function UploadDropzone({
         }),
       });
       if (!compRes.ok) throw new Error("合并分片失败");
+      const compData = (await compRes.json().catch(() => null)) as {
+        id?: string;
+      } | null;
       update(id, { status: "done", loaded: file.size });
+      return compData?.id ?? null;
     } catch (err: any) {
       if (cancelRef.current.get(id)) {
         update(id, { status: "cancelled" });
       } else {
         update(id, { status: "error", error: err?.message || "上传失败" });
       }
+      return null;
     }
   }
 
@@ -359,10 +371,16 @@ export function UploadDropzone({
 
     // 3. 正常上传（进度条从 0 重新开始）
     update(id, { phase: "uploading", loaded: 0 });
-    if (mode === "single") {
-      return uploadSingle(id, file, hash, targetParentId);
+    const createdId =
+      mode === "single"
+        ? await uploadSingle(id, file, hash, targetParentId)
+        : await uploadMultipart(id, file, hash, targetParentId);
+
+    // 4. 图片/视频：前端 Canvas 生成缩略图并作为独立小对象上传
+    if (createdId && canThumbnail(file.type)) {
+      const blob = await generateThumbnail(file);
+      if (blob) await uploadThumbnail(createdId, blob);
     }
-    return uploadMultipart(id, file, hash, targetParentId);
   };
 
   function finishJobs() {

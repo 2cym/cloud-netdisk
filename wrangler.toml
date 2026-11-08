@@ -19,3 +19,20 @@ migrations_dir = "drizzle/migrations"
 # B2_ACCESS_KEY_ID
 # B2_SECRET_ACCESS_KEY
 # B2_BUCKET_NAME
+
+# ---------------------------------------------------------------------------
+# 定时清理
+#
+# 这里没有启用 Cloudflare Cron Trigger：OpenNext 生成的 worker 入口只导出
+# fetch，没有 scheduled 处理器，配置 cron 只会触发一个无人处理的事件。
+# 实际方案：GitHub Actions 每天 18:00 UTC（北京时间次日 02:00）调用
+# POST /api/cron/cleanup，用 CRON_SECRET 鉴权。见 .github/workflows/cleanup.yml
+#
+# 部署前需执行：
+#   npx wrangler secret put CRON_SECRET
+# 并在 GitHub 仓库设置 secrets：NETDISK_BASE_URL、CRON_SECRET
+#
+# 如果将来迁移到自定义 worker 入口（自行导出 scheduled），可启用：
+# [triggers]
+# crons = ["0 2 * * *"]
+# ---------------------------------------------------------------------------
