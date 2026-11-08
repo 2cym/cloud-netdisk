@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { users } from "@/drizzle/schema";
 import { requirePermission } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,8 @@ export async function POST(
 ) {
   const authz = await requirePermission("manage_users_write");
   if (!authz.ok) return authz.response;
-  const { db, userId } = authz.ctx;
+  const { db, userId, e, email } = authz.ctx;
+  const actor = { id: userId, email };
 
   const body = (await req.json().catch(() => null)) as {
     action?: Action;
@@ -66,6 +68,10 @@ export async function POST(
       .set({ quotaBytes })
       .where(eq(users.id, params.id))
       .run();
+    await writeAuditLog(e, actor, AUDIT_ACTIONS.userQuotaUpdate, params.id, {
+      targetEmail: target.email,
+      quotaBytes,
+    });
     return NextResponse.json({ ok: true, quotaBytes });
   }
 
@@ -76,10 +82,24 @@ export async function POST(
       .set({ isBanned })
       .where(eq(users.id, params.id))
       .run();
+    await writeAuditLog(
+      e,
+      actor,
+      isBanned ? AUDIT_ACTIONS.userBan : AUDIT_ACTIONS.userUnban,
+      params.id,
+      { targetEmail: target.email },
+    );
     return NextResponse.json({ ok: true, isBanned });
   }
 
   const role = action === "promote" ? "admin" : "user";
   await db.update(users).set({ role }).where(eq(users.id, params.id)).run();
+  await writeAuditLog(
+    e,
+    actor,
+    action === "promote" ? AUDIT_ACTIONS.userPromote : AUDIT_ACTIONS.userDemote,
+    params.id,
+    { targetEmail: target.email, role },
+  );
   return NextResponse.json({ ok: true, role });
 }

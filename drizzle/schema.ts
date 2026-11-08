@@ -155,3 +155,33 @@ export const storageNodes = sqliteTable(
 
 export type StorageNodeRow = typeof storageNodes.$inferSelect;
 export type NewStorageNodeRow = typeof storageNodes.$inferInsert;
+
+// 审计日志：记录敏感的后台与文件操作，仅主管理员可查看。
+// userId 故意不加外键：用户被删除后日志仍需保留可追溯性。
+export const auditLogs = sqliteTable(
+  "audit_logs",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    // 操作者 id / 邮箱快照
+    userId: text("user_id"),
+    userEmail: text("user_email"),
+    // 动作标识，如 user.ban / user.permissions.update / file.delete / trash.empty / share.create / share.delete
+    action: text("action").notNull(),
+    // 目标对象 id（用户 / 文件 / 分享）
+    targetId: text("target_id"),
+    // 附加信息（JSON 字符串），如改动前后的权限、被封禁者邮箱
+    details: text("details"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => ({
+    actionIdx: index("idx_audit_logs_action").on(t.action),
+    createdIdx: index("idx_audit_logs_created").on(t.createdAt),
+  }),
+);
+
+export type AuditLogRow = typeof auditLogs.$inferSelect;
+export type NewAuditLogRow = typeof auditLogs.$inferInsert;

@@ -9,6 +9,7 @@ import {
   serializePermissions,
   type Permission,
 } from "@/lib/permissions";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -53,7 +54,7 @@ export async function POST(
   if (!isMainAdmin(authz.ctx.email)) {
     return NextResponse.json({ error: "super_admin_only" }, { status: 403 });
   }
-  const { db } = authz.ctx;
+  const { db, e, userId: actorId, email: actorEmail } = authz.ctx;
 
   const body = (await req.json().catch(() => null)) as {
     permissions?: string[];
@@ -67,7 +68,7 @@ export async function POST(
   );
 
   const target = await db
-    .select({ email: users.email })
+    .select({ email: users.email, permissions: users.permissions })
     .from(users)
     .where(eq(users.id, params.id))
     .get();
@@ -79,11 +80,21 @@ export async function POST(
     return NextResponse.json({ error: "main_admin_protected" }, { status: 403 });
   }
 
+  const before = parsePermissions(target.permissions);
+
   await db
     .update(users)
     .set({ permissions: serializePermissions(next) })
     .where(eq(users.id, params.id))
     .run();
+
+  await writeAuditLog(
+    e,
+    { id: actorId, email: actorEmail },
+    AUDIT_ACTIONS.userPermissionsUpdate,
+    params.id,
+    { targetEmail: target.email, before, after: next },
+  );
 
   return NextResponse.json({ ok: true, permissions: next });
 }

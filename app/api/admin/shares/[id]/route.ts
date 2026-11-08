@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { shares } from "@/drizzle/schema";
 import { requireAdmin } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -16,10 +17,10 @@ export async function DELETE(
   if (!isMainAdmin(authz.ctx.email)) {
     return NextResponse.json({ error: "super_admin_only" }, { status: 403 });
   }
-  const { db } = authz.ctx;
+  const { db, e, userId, email } = authz.ctx;
 
   const row = await db
-    .select({ id: shares.id })
+    .select({ id: shares.id, token: shares.token, fileId: shares.fileId, userId: shares.userId })
     .from(shares)
     .where(eq(shares.id, params.id))
     .get();
@@ -28,5 +29,13 @@ export async function DELETE(
   }
 
   await db.delete(shares).where(eq(shares.id, params.id));
+
+  await writeAuditLog(e, { id: userId, email }, AUDIT_ACTIONS.shareDelete, row.fileId, {
+    token: row.token,
+    shareId: row.id,
+    ownerId: row.userId,
+    byAdmin: true,
+  });
+
   return NextResponse.json({ ok: true });
 }

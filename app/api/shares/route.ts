@@ -6,6 +6,7 @@ import { files, shares } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { hashPassword } from "@/lib/crypto";
 import { isMainAdmin } from "@/lib/roles";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -147,6 +148,13 @@ export async function POST(req: Request) {
     token,
     password: passwordHash,
     createdAt: now,
+  });
+
+  await writeAuditLog(e, { id: userId, email }, AUDIT_ACTIONS.shareCreate, file.id, {
+    token,
+    fileName: file.name,
+    hasPassword: passwordHash != null,
+    custom: Boolean(customToken),
   });
 
   return NextResponse.json({ token, url: `/s/${token}` }, { status: 201 });

@@ -6,6 +6,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { collectSubtree } from "@/lib/file-tree";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 
 async function resolveUser() {
@@ -13,14 +14,18 @@ async function resolveUser() {
   const e = env as unknown as Env;
   const { auth } = createAuth(e);
   const session = await auth();
-  return { e, userId: session?.user?.id ?? null };
+  return {
+    e,
+    userId: session?.user?.id ?? null,
+    email: session?.user?.email ?? null,
+  };
 }
 
 export async function DELETE(
   req: Request,
   { params }: { params: { id: string } },
 ) {
-  const { e, userId } = await resolveUser();
+  const { e, userId, email } = await resolveUser();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const id = params.id;
@@ -47,6 +52,14 @@ export async function DELETE(
       .where(and(eq(files.id, fid), eq(files.userId, userId))),
   );
   if (statements.length) await db.batch(statements as never);
+
+  await writeAuditLog(
+    e,
+    { id: userId, email },
+    AUDIT_ACTIONS.fileDelete,
+    id,
+    { name: row.name, isFolder: row.isFolder, cascaded: ids.length },
+  );
 
   return NextResponse.json({ ok: true, trashed: ids.length });
 }

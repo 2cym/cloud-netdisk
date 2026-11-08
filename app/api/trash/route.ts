@@ -5,6 +5,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,11 @@ async function resolveUser() {
   const e = env as unknown as Env;
   const { auth } = createAuth(e);
   const session = await auth();
-  return { e, userId: session?.user?.id ?? null };
+  return {
+    e,
+    userId: session?.user?.id ?? null,
+    email: session?.user?.email ?? null,
+  };
 }
 
 export async function GET() {
@@ -47,7 +52,7 @@ export async function GET() {
 
 // 清空回收站：D1 批量删除 + B2 物理删除
 export async function DELETE() {
-  const { e, userId } = await resolveUser();
+  const { e, userId, email } = await resolveUser();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const db = getDb(e);
@@ -90,6 +95,14 @@ export async function DELETE() {
       }),
     );
   }
+
+  await writeAuditLog(
+    e,
+    { id: userId, email },
+    AUDIT_ACTIONS.trashEmpty,
+    null,
+    { purged: ids.length },
+  );
 
   return NextResponse.json({ ok: true, purged: ids.length });
 }

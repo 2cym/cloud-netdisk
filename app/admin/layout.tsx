@@ -4,7 +4,15 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { ArrowLeft, Loader2, Share2, ShieldCheck, Server, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  Loader2,
+  ScrollText,
+  Share2,
+  ShieldCheck,
+  Server,
+  Users,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
@@ -13,8 +21,9 @@ import { hasPermission, type Permission } from "@/lib/permissions";
 const MENUS: { href: string; label: string; icon: typeof Users; permission: Permission | null }[] = [
   { href: "/admin/users", label: "人员管理", icon: Users, permission: "manage_users_read" },
   { href: "/admin/nodes", label: "存储节点", icon: Server, permission: "manage_nodes_read" },
-  // 全站分享：仅主管理员（不走权限数组）
+  // 全站分享 / 审计日志：仅主管理员（不走权限数组）
   { href: "/admin/shares", label: "全站分享", icon: Share2, permission: null },
+  { href: "/admin/audit", label: "审计日志", icon: ScrollText, permission: null },
 ];
 
 export default function AdminLayout({
