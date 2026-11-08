@@ -4,6 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
+import {
+  DEFAULT_PROVIDER,
+  S3_PROVIDERS,
+  needsEndpointEdit,
+  providerOf,
+} from "@/lib/storage-providers";
 
 type NodeItem = {
   id: string;
@@ -27,16 +33,11 @@ function formatCapacity(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-// B2 默认值：endpoint/region 前端预填展示，bucketName 留空由后端从环境变量补全
-const B2_DEFAULTS = {
-  endpoint: "https://s3.us-west-004.backblazeb2.com",
-  region: "us-west-004",
-};
-
+// 表单默认值取自服务商预设（默认 B2）；bucketName 留空由后端从环境变量补全
 const EMPTY_FORM = {
   name: "",
-  endpoint: B2_DEFAULTS.endpoint,
-  region: B2_DEFAULTS.region,
+  endpoint: DEFAULT_PROVIDER.endpoint,
+  region: DEFAULT_PROVIDER.region,
   bucketName: "",
   accessKey: "",
   secretKey: "",
@@ -45,6 +46,8 @@ const EMPTY_FORM = {
 const ERROR_TEXT: Record<string, string> = {
   node_in_use: "该节点仍有文件或上传会话引用，禁止删除（请先停用并迁移数据）",
   missing_fields: "请填写 Access Key ID 和 Secret Access Key",
+  bucket_required: "请填写 Bucket Name（非 B2 节点没有可回退的默认桶）",
+  invalid_endpoint: "Endpoint 格式不正确，需以 http(s):// 开头",
   not_found: "节点不存在",
   forbidden: "无权限",
   unauthorized: "登录状态已失效，请重新登录",
@@ -65,6 +68,7 @@ export default function AdminNodesPage() {
   const [totalUsedBytes, setTotalUsedBytes] = useState(0);
   const [unassignedBytes, setUnassignedBytes] = useState(0);
   const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [providerId, setProviderId] = useState(DEFAULT_PROVIDER.id);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -90,9 +94,24 @@ export default function AdminNodesPage() {
     void load();
   }, [load]);
 
+  // 切换服务商：自动填充 Endpoint/Region；自定义则清空并展开高级选项
+  function changeProvider(id: string) {
+    const p = providerOf(id);
+    setProviderId(p.id);
+    setForm((f) => ({ ...f, endpoint: p.endpoint, region: p.region }));
+    // 非 B2 服务商没有可回退的默认桶，展开高级选项让用户填写 Bucket
+    if (p.id !== "b2" || needsEndpointEdit(p.endpoint)) {
+      setAdvancedOpen(true);
+    }
+  }
+
   async function addNode() {
     if (!form.accessKey || !form.secretKey) {
       setMessage(ERROR_TEXT.missing_fields);
+      return;
+    }
+    if (providerId === "custom" && !form.endpoint.trim()) {
+      setMessage("自定义 S3 需填写 Endpoint");
       return;
     }
     setBusy(true);
@@ -116,6 +135,7 @@ export default function AdminNodesPage() {
       return;
     }
     setForm({ ...EMPTY_FORM });
+    setProviderId(DEFAULT_PROVIDER.id);
     void load();
   }
 
@@ -201,7 +221,7 @@ export default function AdminNodesPage() {
         <div className="rounded-2xl border border-hairline bg-white p-4 mb-6 w-full max-w-[560px] min-w-0">
           <div className="text-[13px] font-medium text-ink-700 mb-1">添加节点</div>
           <div className="text-[12px] text-ink-400 mb-3">
-            默认使用 B2 节点，系统会自动填充 Endpoint 和 Region，只需填入密钥即可。
+            请选择服务商并填入 Access Key 和 Secret Key，系统会自动配置 Endpoint。
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="col-span-2 block">
@@ -212,6 +232,23 @@ export default function AdminNodesPage() {
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="留空自动生成，如 B2-节点-1717000000000"
               />
+            </label>
+            <label className="col-span-2 block">
+              <span className="text-[12px] text-ink-500">服务商</span>
+              <select
+                value={providerId}
+                onChange={(e) => changeProvider(e.target.value)}
+                className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
+              >
+                {S3_PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-[11px] text-ink-400">
+                {providerOf(providerId).hint}
+              </span>
             </label>
             <label className="col-span-1 block">
               <span className="text-[12px] text-ink-500">Access Key ID</span>
@@ -252,7 +289,7 @@ export default function AdminNodesPage() {
                   className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
                   value={form.endpoint}
                   onChange={(e) => setForm({ ...form, endpoint: e.target.value })}
-                  placeholder={B2_DEFAULTS.endpoint}
+                  placeholder="https://s3.example.com"
                 />
               </label>
               <label className="col-span-1 block">
@@ -261,7 +298,7 @@ export default function AdminNodesPage() {
                   className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
                   value={form.region}
                   onChange={(e) => setForm({ ...form, region: e.target.value })}
-                  placeholder={B2_DEFAULTS.region}
+                  placeholder="us-east-1"
                 />
               </label>
               <label className="col-span-2 block">
@@ -270,7 +307,11 @@ export default function AdminNodesPage() {
                   className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px] bg-white"
                   value={form.bucketName}
                   onChange={(e) => setForm({ ...form, bucketName: e.target.value })}
-                  placeholder="留空自动使用系统默认 B2 桶"
+                  placeholder={
+                    providerId === "b2"
+                      ? "留空自动使用系统默认 B2 桶"
+                      : "填写该服务商控制台中的 Bucket 名称"
+                  }
                 />
               </label>
             </div>

@@ -83,17 +83,30 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "missing_fields" }, { status: 400 });
   }
 
-  // 缺省兜底：Endpoint / Region / Bucket / 名称未填时自动补全为 B2 默认值
+  // 前端可传任意 S3 兼容服务商的 endpoint/region；未传时回退到 B2 默认值
   const accessKey = body.accessKey.trim();
   const secretKey = body.secretKey;
   const endpoint = (body.endpoint?.trim() || B2_DEFAULTS.endpoint).replace(/\/+$/, "");
   const region = body.region?.trim() || B2_DEFAULTS.region;
+
+  // Endpoint 必须是 http(s) 地址，避免写入脏数据（如残留的 <region> 占位符）
+  if (!/^https?:\/\/[^\s<>]+$/i.test(endpoint)) {
+    return NextResponse.json({ error: "invalid_endpoint" }, { status: 400 });
+  }
+
+  const isB2Default = endpoint === B2_DEFAULTS.endpoint;
   const bucketName =
     body.bucketName?.trim() ||
-    authz.ctx.e.B2_BUCKET_NAME ||
-    process.env.B2_BUCKET_NAME ||
-    "";
-  const name = body.name?.trim() || `B2-节点-${Date.now()}`;
+    (isB2Default
+      ? authz.ctx.e.B2_BUCKET_NAME || process.env.B2_BUCKET_NAME || ""
+      : "");
+
+  // 非 B2 默认节点没有可回退的桶名：必须显式提供，否则会误指向 B2 的桶
+  if (!bucketName) {
+    return NextResponse.json({ error: "bucket_required" }, { status: 400 });
+  }
+
+  const name = body.name?.trim() || `节点-${Date.now()}`;
 
   const id = crypto.randomUUID();
   await db.insert(storageNodes).values({
