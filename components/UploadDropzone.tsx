@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { UploadCloud, X } from "lucide-react";
+import { FolderUp, UploadCloud, X } from "lucide-react";
 import { computeFileHash } from "@/lib/hash-client";
 
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
@@ -22,6 +22,47 @@ type Job = {
   error?: string;
 };
 
+/** 待上传条目：file 本体 + 相对根目录的路径（含文件名） */
+type Collected = { file: File; relativePath: string };
+
+/**
+ * 递归展开拖入的目录条目。
+ * 注意：readEntries 每次最多返回 100 项，必须循环调用直到返回空数组，
+ * 否则超过 100 个文件的目录会被静默截断。
+ */
+async function readDirectoryRecursive(
+  entry: FileSystemEntry,
+  pathPrefix: string,
+): Promise<Collected[]> {
+  if (entry.isFile) {
+    const fileEntry = entry as FileSystemFileEntry;
+    const file = await new Promise<File>((resolve, reject) => {
+      fileEntry.file(resolve, reject);
+    });
+    return [{ file, relativePath: `${pathPrefix}${entry.name}` }];
+  }
+
+  if (entry.isDirectory) {
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    const prefix = `${pathPrefix}${entry.name}/`;
+    const out: Collected[] = [];
+
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => {
+        reader.readEntries(resolve, reject);
+      });
+      if (batch.length === 0) break;
+      for (const child of batch) {
+        out.push(...(await readDirectoryRecursive(child, prefix)));
+      }
+    }
+    return out;
+  }
+
+  return [];
+}
+
 export function UploadDropzone({
   parentId,
   onUploaded,
@@ -37,18 +78,45 @@ export function UploadDropzone({
   const cancelRef = useRef<Map<string, boolean>>(new Map());
   // 进行中的 XHR 实例：jobId -> XMLHttpRequest（用于真正中断 single 模式请求）
   const xhrRef = useRef<Map<string, XMLHttpRequest>>(new Map());
+  // 相对目录路径 → 云端文件夹 id（"a/b" → folderId），避免逐文件重复查询
+  const folderMapRef = useRef<Map<string, string>>(new Map());
+  const dirInputRef = useRef<HTMLInputElement>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  // 切换当前目录后，缓存的 folderId 不再有效
+  useEffect(() => {
+    folderMapRef.current.clear();
+  }, [parentId]);
+
+  const clearToast = useCallback(() => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = null;
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((text: string, ms = 2400) => {
+    setToast(text);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), ms);
+  }, []);
 
   const update = useCallback((id: string, patch: Partial<Job>) => {
     setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...patch } : j)));
   }, []);
 
   // ---------- 单文件上传（<10MB，XHR 有进度） ----------
-  function uploadSingle(id: string, file: File, hash: string): Promise<void> {
+  function uploadSingle(
+    id: string,
+    file: File,
+    hash: string,
+    targetParentId: string | null,
+  ): Promise<void> {
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhrRef.current.set(id, xhr);
       const q = new URLSearchParams({ name: file.name });
-      if (parentId) q.set("parentId", parentId);
+      if (targetParentId) q.set("parentId", targetParentId);
       if (hash) q.set("hash", hash);
       xhr.open("PUT", `/api/upload?${q.toString()}`);
       xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
@@ -90,7 +158,12 @@ export function UploadDropzone({
   }
 
   // ---------- 分片上传（>=10MB，并发3） ----------
-  async function uploadMultipart(id: string, file: File, hash: string): Promise<void> {
+  async function uploadMultipart(
+    id: string,
+    file: File,
+    hash: string,
+    targetParentId: string | null,
+  ): Promise<void> {
     try {
       // 1. init
       const initRes = await fetch("/api/upload/init", {
@@ -100,7 +173,7 @@ export function UploadDropzone({
           filename: file.name,
           mime: file.type || "application/octet-stream",
           size: file.size,
-          parentId,
+          parentId: targetParentId,
         }),
       });
       if (!initRes.ok) throw new Error("初始化分片失败");
@@ -184,7 +257,7 @@ export function UploadDropzone({
           filename: file.name,
           mime: file.type || "application/octet-stream",
           size: file.size,
-          parentId,
+          parentId: targetParentId,
           hash,
         }),
       });
@@ -199,15 +272,19 @@ export function UploadDropzone({
     }
   }
 
-  const uploadOne = async (file: File) => {
-    const id = `${file.name}-${file.size}-${crypto.randomUUID()}`;
+  const uploadOne = async (
+    file: File,
+    targetParentId: string | null,
+    relativePath?: string,
+  ) => {
+    const id = `${relativePath ?? file.name}-${file.size}-${crypto.randomUUID()}`;
     const mode: Job["mode"] = file.size >= SMALL_FILE_LIMIT ? "multipart" : "single";
     cancelRef.current.set(id, false);
     setJobs((prev) => [
       ...prev,
       {
         id,
-        name: file.name,
+        name: relativePath ?? file.name,
         loaded: 0,
         total: file.size,
         status: "pending",
@@ -242,7 +319,7 @@ export function UploadDropzone({
             name: file.name,
             size: file.size,
             mime: file.type || "application/octet-stream",
-            parentId,
+            parentId: targetParentId,
           }),
         });
         const data = (await res.json().catch(() => null)) as {
@@ -283,20 +360,175 @@ export function UploadDropzone({
     // 3. 正常上传（进度条从 0 重新开始）
     update(id, { phase: "uploading", loaded: 0 });
     if (mode === "single") {
-      return uploadSingle(id, file, hash);
+      return uploadSingle(id, file, hash, targetParentId);
     }
-    return uploadMultipart(id, file, hash);
+    return uploadMultipart(id, file, hash, targetParentId);
   };
+
+  function finishJobs() {
+    onUploaded();
+    setTimeout(() => {
+      setJobs((prev) =>
+        prev.filter(
+          (j) => j.status === "error" || j.status === "cancelled" || j.status === "done",
+        ),
+      );
+      setTimeout(() => setJobs([]), 600);
+    }, 400);
+  }
+
+  /**
+   * 逐级确保云端存在对应目录，返回最末级文件夹 id。
+   * 目录已存在时复用（先查同级列表），避免重复创建同名文件夹。
+   */
+  async function ensureFolders(dirPath: string): Promise<string | null> {
+    if (!dirPath) return parentId;
+    const segments = dirPath.split("/").filter(Boolean);
+    let cur = parentId;
+    let acc = "";
+
+    for (const seg of segments) {
+      acc = acc ? `${acc}/${seg}` : seg;
+      const cached = folderMapRef.current.get(acc);
+      if (cached) {
+        cur = cached;
+        continue;
+      }
+
+      let found: string | null = null;
+      try {
+        const qs = cur ? `?parentId=${encodeURIComponent(cur)}` : "";
+        const res = await fetch(`/api/files${qs}`, { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            files?: { id: string; name: string; isFolder: boolean }[];
+          };
+          const hit = (data.files ?? []).find(
+            (f) => f.isFolder && f.name === seg,
+          );
+          if (hit) found = hit.id;
+        }
+      } catch {
+        // 查询失败按不存在处理，走创建分支
+      }
+
+      if (!found) {
+        try {
+          const cr = await fetch("/api/files", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: seg, parentId: cur, isFolder: true }),
+          });
+          if (!cr.ok) return null;
+          const d = (await cr.json()) as { id?: string };
+          if (!d.id) return null;
+          found = d.id;
+        } catch {
+          return null;
+        }
+      }
+
+      folderMapRef.current.set(acc, found);
+      cur = found;
+    }
+
+    return cur;
+  }
+
+  /** 先串行把目录建好（避免并发创建同名目录），再并发上传文件 */
+  async function uploadCollected(list: Collected[]) {
+    if (list.length === 0) return;
+
+    const dirs = new Set<string>();
+    for (const item of list) {
+      const parts = item.relativePath.split("/").slice(0, -1);
+      for (let i = 1; i <= parts.length; i += 1) {
+        dirs.add(parts.slice(0, i).join("/"));
+      }
+    }
+
+    if (dirs.size > 0) {
+      showToast(`正在创建 ${dirs.size} 个文件夹…`, 60000);
+      // 浅层优先，保证父目录先建好
+      const ordered = [...dirs].sort(
+        (a, b) => a.split("/").length - b.split("/").length,
+      );
+      for (const dir of ordered) {
+        if ((await ensureFolders(dir)) === null) {
+          showToast("部分文件夹创建失败，已中止本次上传");
+          return;
+        }
+      }
+      showToast(`文件夹已就绪（${dirs.size} 个）`);
+      window.dispatchEvent(new Event("folders:refresh"));
+    } else {
+      clearToast();
+    }
+
+    // 限制 3 个并发：整目录上传动辄上百文件，全部同时发起会打满浏览器连接数
+    const queue = list.map((item) => {
+      const dir = item.relativePath.split("/").slice(0, -1).join("/");
+      const target = dir ? folderMapRef.current.get(dir) ?? null : parentId;
+      return () => uploadOne(item.file, target, item.relativePath);
+    });
+
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+      while (cursor < queue.length) {
+        const index = cursor;
+        cursor += 1;
+        await queue[index]();
+      }
+    });
+    await Promise.all(workers);
+  }
 
   async function handleFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
-    const arr = Array.from(list);
-    await Promise.all(arr.map((f) => uploadOne(f)));
-    onUploaded();
-    setTimeout(() => {
-      setJobs((prev) => prev.filter((j) => j.status === "error" || j.status === "cancelled" || j.status === "done"));
-      setTimeout(() => setJobs([]), 600);
-    }, 400);
+    const collected: Collected[] = Array.from(list).map((f) => ({
+      file: f,
+      // 目录选择器已给出相对路径，普通多选则退化为文件名
+      relativePath:
+        (f as File & { webkitRelativePath?: string }).webkitRelativePath ||
+        f.name,
+    }));
+    await uploadCollected(collected);
+    finishJobs();
+  }
+
+  async function handleDrop(dt: DataTransfer) {
+    const entries: FileSystemEntry[] = [];
+    // webkitGetAsEntry 必须同步调用：事件结束后 DataTransferItem 立即失效
+    for (const item of Array.from(dt.items ?? [])) {
+      if (item.kind !== "file") continue;
+      const getEntry = (
+        item as DataTransferItem & {
+          webkitGetAsEntry?: () => FileSystemEntry | null;
+        }
+      ).webkitGetAsEntry;
+      const entry = getEntry?.();
+      if (entry) entries.push(entry);
+    }
+
+    // 浏览器不支持目录条目 API：回退为只处理顶层文件
+    if (entries.length === 0) {
+      await handleFiles(dt.files);
+      return;
+    }
+
+    showToast("正在读取文件夹…", 60000);
+    const collected: Collected[] = [];
+    for (const entry of entries) {
+      collected.push(...(await readDirectoryRecursive(entry, "")));
+    }
+
+    if (collected.length === 0) {
+      showToast("文件夹为空或读取失败");
+      return;
+    }
+
+    await uploadCollected(collected);
+    finishJobs();
   }
 
   function cancel(id: string) {
@@ -317,14 +549,42 @@ export function UploadDropzone({
       >
         <UploadCloud className="size-5 text-ink-400" strokeWidth={1.8} />
         <span className="text-[13px] text-ink-600">点击上传或拖拽文件到此处</span>
-        <span className="text-[11px] text-ink-400">大文件自动分片，流式写入 B2</span>
+        <span className="text-[11px] text-ink-400">
+          支持拖入整个文件夹，自动保留目录结构
+        </span>
       </motion.button>
+
+      <div className="mt-2 flex items-center justify-end">
+        <button
+          type="button"
+          onClick={() => dirInputRef.current?.click()}
+          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[12px] text-ink-500 hover:text-ink-800 hover:bg-ink-50 transition"
+        >
+          <FolderUp className="size-3.5" strokeWidth={1.8} />
+          选择文件夹
+        </button>
+      </div>
 
       <input
         ref={inputRef}
         type="file"
         multiple
         hidden
+        onChange={(e) => {
+          void handleFiles(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+
+      {/* 目录选择：webkitdirectory 让浏览器递归收集并给出 webkitRelativePath */}
+      <input
+        ref={dirInputRef}
+        type="file"
+        hidden
+        {...({
+          webkitdirectory: "",
+          directory: "",
+        } as unknown as React.InputHTMLAttributes<HTMLInputElement>)}
         onChange={(e) => {
           void handleFiles(e.target.files);
           e.currentTarget.value = "";
@@ -357,7 +617,7 @@ export function UploadDropzone({
           e.preventDefault();
           depth.current = 0;
           setDragging(false);
-          void handleFiles(e.dataTransfer.files);
+          void handleDrop(e.dataTransfer);
         }}
       />
 
@@ -381,6 +641,20 @@ export function UploadDropzone({
           ))}
         </div>
       )}
+
+      {/* 轻量 Toast：仅用于文件夹创建进度提示 */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="fixed left-1/2 -translate-x-1/2 bottom-8 z-[70] px-3.5 h-9 inline-flex items-center rounded-full bg-ink-900 text-white text-[12px] shadow-lg"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
