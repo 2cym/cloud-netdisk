@@ -307,3 +307,153 @@ html[data-wallpaper] .app-shell {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* ---------- 文档预览（txt / md / docx） ---------- */
+
+.doc-prose {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #1f2328;
+  overflow-wrap: anywhere;
+}
+
+.dark .doc-prose {
+  color: #e6edf3;
+}
+
+.doc-prose.prose :where(h1, h2, h3, h4, h5, h6) {
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.dark .doc-prose.prose :where(h1, h2, h3, h4, h5, h6) {
+  color: #f0f6fc;
+}
+
+/* 图片与表格在容器内居中，避免宽表把弹窗撑破 */
+.doc-prose img {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.doc-prose table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.doc-prose :where(th, td) {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.dark .doc-prose :where(th, td) {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.doc-prose :where(th) {
+  background: rgba(0, 0, 0, 0.03);
+  font-weight: 600;
+}
+
+.dark .doc-prose :where(th) {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.doc-prose pre {
+  background: #f6f8fa;
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.dark .doc-prose pre {
+  background: #161b22;
+}
+
+.doc-prose :not(pre) > code {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12.5px;
+}
+
+.dark .doc-prose :not(pre) > code {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* 引用块 */
+.doc-prose blockquote {
+  border-left: 3px solid rgba(0, 0, 0, 0.15);
+  color: #4b5563;
+  font-style: normal;
+  padding-left: 12px;
+}
+
+.dark .doc-prose blockquote {
+  border-left-color: rgba(255, 255, 255, 0.2);
+  color: #9ca3af;
+}
+
+/* highlight.js：暗色模式改用 GitHub Dark 配色 */
+.dark .hljs {
+  color: #e6edf3;
+  background: #161b22;
+}
+
+.dark .hljs-comment,
+.dark .hljs-quote {
+  color: #8b949e;
+}
+
+.dark .hljs-keyword,
+.dark .hljs-selector-tag,
+.dark .hljs-type,
+.dark .hljs-name {
+  color: #ff7b72;
+}
+
+.dark .hljs-string,
+.dark .hljs-attr,
+.dark .hljs-template-tag,
+.dark .hljs-selector-attr {
+  color: #a5d6ff;
+}
+
+.dark .hljs-number,
+.dark .hljs-literal,
+.dark .hljs-symbol {
+  color: #79c0ff;
+}
+
+.dark .hljs-title,
+.dark .hljs-section,
+.dark .hljs-title.function_ {
+  color: #d2a8ff;
+}
+
+.dark .hljs-variable,
+.dark .hljs-params,
+.dark .hljs-built_in,
+.dark .hljs-attribute {
+  color: #ffa657;
+}
+
+.dark .hljs-emphasis {
+  font-style: italic;
+}
+
+.dark .hljs-strong {
+  font-weight: 600;
+}
