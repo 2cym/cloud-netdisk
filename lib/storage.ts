@@ -159,6 +159,29 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
       if (!res.ok) throw new Error(`删除失败: ${res.status}`);
       return res;
     },
+
+    /**
+     * 服务端极速复制（S3 CopyObject）。
+     * 数据全程不经过 Worker：只下发一条带 x-amz-copy-source 的 PUT，
+     * B2 内部完成对象复制，适用于任意大小文件。
+     */
+    async copyObject(sourceKey: string, destKey: string) {
+      const url = `${bucketUrl}/${destKey}`;
+      const encodedSource = `/${bucketName}/${sourceKey
+        .split("/")
+        .map((seg) => encodeURIComponent(seg))
+        .join("/")}`;
+
+      const res = await aws.fetch(url, {
+        method: "PUT",
+        headers: { "x-amz-copy-source": encodedSource },
+      });
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        throw new Error(`复制对象失败: ${res.status} ${detail}`);
+      }
+      return res;
+    },
   };
 }
 

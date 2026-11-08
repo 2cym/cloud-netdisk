@@ -71,6 +71,13 @@
       "when": 1794104279580,
       "tag": "0009_mixed_pretty_boy",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1794120464015,
+      "tag": "0010_rapid_mandrill",
+      "breakpoints": true
     }
   ]
 }

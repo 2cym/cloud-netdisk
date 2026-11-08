@@ -1,5 +1,5 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { files, type FileRow } from "@/drizzle/schema";
+import { and, eq, inArray, lt } from "drizzle-orm";
+import { files, webdavLocks, type FileRow } from "@/drizzle/schema";
 import { getDb, type Db, type Env } from "@/lib/db";
 import { checkQuota } from "@/lib/quota";
 import { storageKey } from "@/lib/storage";
@@ -14,7 +14,8 @@ import {
   resolveDavPath,
 } from "./paths";
 
-const ALLOW = "OPTIONS, HEAD, GET, PUT, DELETE, PROPFIND, MKCOL, MOVE";
+const ALLOW =
+  "OPTIONS, HEAD, GET, PUT, DELETE, PROPFIND, PROPPATCH, MKCOL, COPY, MOVE, LOCK, UNLOCK";
 const MAX_PROP_ENTRIES = 5000;
 
 // ---------- 通用响应 ----------
@@ -42,7 +43,7 @@ function optionsResponse() {
   return new Response(null, {
     status: 200,
     headers: {
-      DAV: "1, 2",
+      DAV: "1, 2, 3",
       "MS-Author-Via": "DAV",
       Allow: ALLOW,
       "Accept-Ranges": "bytes",
@@ -79,6 +80,9 @@ function renderResponse(
     `<D:getlastmodified>${httpDate(row?.updatedAt)}</D:getlastmodified>`,
     `<D:creationdate>${(row?.createdAt ?? new Date()).toISOString()}</D:creationdate>`,
     `<D:getcontentlength>${isCollection ? 0 : row?.size ?? 0}</D:getcontentlength>`,
+    // 声明支持独占写锁，Office / Windows 依此决定是否走 LOCK 流程
+    "<D:supportedlock><D:lockentry><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockentry></D:supportedlock>",
+    "<D:lockdiscovery/>",
   ];
   if (!isCollection) {
     props.push(
@@ -436,7 +440,369 @@ async function onMove(
   return new Response(null, { status: dup && dup.id !== node.id ? 204 : 201 });
 }
 
+// ---------- COPY ----------
+
+/** 统计子树总字节数，用于复制前的配额校验 */
+async function subtreeBytes(db: Db, userId: string, node: FileRow): Promise<number> {
+  if (!node.isFolder) return node.size ?? 0;
+
+  let total = 0;
+  const queue: string[] = [node.id];
+  while (queue.length > 0) {
+    const parentId = queue.shift()!;
+    const children = await listChildren(db, userId, parentId);
+    for (const child of children) {
+      if (child.isFolder) queue.push(child.id);
+      else total += child.size ?? 0;
+    }
+  }
+  return total;
+}
+
+/** 递归复制节点：对象走 S3 CopyObject，数据库写入全新 id */
+async function copyNode(
+  db: Db,
+  env: Env,
+  user: DavUser,
+  src: FileRow,
+  parentId: string | null,
+  name: string,
+  depth: number,
+): Promise<string | null> {
+  if (depth > 32) return null;
+
+  const id = crypto.randomUUID();
+  const now = new Date();
+
+  if (src.isFolder) {
+    await db.insert(files).values({
+      id,
+      userId: user.id,
+      parentId,
+      name,
+      isFolder: true,
+      size: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const children = await listChildren(db, user.id, src.id);
+    for (const child of children) {
+      const ok = await copyNode(db, env, user, child, id, child.name, depth + 1);
+      if (!ok) return null;
+    }
+    return id;
+  }
+
+  if (!src.r2Key) return null;
+
+  const key = storageKey(user.id, id, name);
+  const storage = await getStorageForNode(db, env, src.nodeId);
+  try {
+    // 服务端复制：Worker 不接触文件内容
+    await storage.copyObject(src.r2Key, key);
+  } catch (err) {
+    console.error("[webdav] COPY 对象失败", src.r2Key, err);
+    return null;
+  }
+
+  await db.insert(files).values({
+    id,
+    userId: user.id,
+    parentId,
+    name,
+    isFolder: false,
+    size: src.size,
+    mime: src.mime,
+    r2Key: key,
+    nodeId: src.nodeId,
+    hash: src.hash,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return id;
+}
+
+async function onCopy(
+  db: Db,
+  env: Env,
+  user: DavUser,
+  segs: string[],
+  req: Request,
+  base: URL,
+): Promise<Response> {
+  if (segs.length === 0) return text(403, "Forbidden");
+
+  const destination = req.headers.get("destination");
+  if (!destination) return text(400, "Destination header required");
+
+  let destSegs: string[];
+  try {
+    destSegs = davSegments(new URL(destination, base.origin).pathname);
+  } catch {
+    return text(400, "Invalid Destination header");
+  }
+  if (destSegs.length === 0) return text(403, "Forbidden");
+
+  const { node } = await resolveDavPath(db, user.id, segs);
+  if (!node) return notFound();
+
+  // 禁止复制到自身或子孙目录，否则会无限递归
+  if (
+    node.isFolder &&
+    destSegs.length > segs.length &&
+    segs.every((seg, i) => destSegs[i] === seg)
+  ) {
+    return conflict();
+  }
+
+  const destName = destSegs[destSegs.length - 1];
+  const destParentSegs = destSegs.slice(0, -1);
+  const destParent = destParentSegs.length
+    ? (await resolveDavPath(db, user.id, destParentSegs)).node
+    : null;
+  if (destParentSegs.length && (!destParent || !destParent.isFolder)) return conflict();
+
+  const destParentId = destParent?.id ?? null;
+  const dup = await findChild(db, user.id, destParentId, destName);
+
+  if (dup) {
+    if (dup.id === node.id) return text(412, "Precondition Failed");
+    const overwrite = (req.headers.get("overwrite") ?? "T").toUpperCase() !== "F";
+    if (!overwrite) return text(412, "Precondition Failed");
+
+    const now = new Date();
+    const { ids } = dup.isFolder
+      ? await collectSubtree(db, user.id, dup.id)
+      : { ids: [dup.id] };
+    for (let i = 0; i < ids.length; i += 50) {
+      await db
+        .update(files)
+        .set({ isDeleted: true, deletedAt: now, updatedAt: now })
+        .where(and(eq(files.userId, user.id), inArray(files.id, ids.slice(i, i + 50))))
+        .run();
+    }
+  }
+
+  // 复制会真实占用配额
+  const bytes = await subtreeBytes(db, user.id, node);
+  const quota = await checkQuota(db, user.id, user.email, bytes);
+  if (!quota.ok) return text(507, "Insufficient Storage");
+
+  const createdId = await copyNode(db, env, user, node, destParentId, destName, 0);
+  if (!createdId) return text(502, "Bad Gateway");
+
+  return new Response(null, { status: 201 });
+}
+
+// ---------- LOCK / UNLOCK ----------
+
+function parseTimeoutSeconds(header: string | null, body: string): number {
+  const clamp = (n: number) => Math.min(Math.max(Math.floor(n), 60), 86400);
+
+  const fromHeader = header?.match(/Second-(\d+)/i);
+  if (fromHeader) return clamp(Number(fromHeader[1]));
+
+  const fromBody = body.match(/<[^>]*timeout[^>]*>\s*Second-(\d+)\s*</i);
+  if (fromBody) return clamp(Number(fromBody[1]));
+
+  if (/infinite/i.test(header ?? "") || /infinite/i.test(body)) return 86400;
+  return 3600;
+}
+
+function parseOwner(body: string): string {
+  const m = /<[^>]*owner[^>]*>([\s\S]*?)<\/[^>]*owner>/i.exec(body);
+  if (!m) return "";
+  return m[1].replace(/<[^>]+>/g, "").trim().slice(0, 256);
+}
+
+function activelockXml(
+  token: string,
+  href: string,
+  seconds: number,
+  owner: string,
+): string {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<D:prop xmlns:D="DAV:"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>infinity</D:depth>${owner ? `<D:owner>${xmlEscape(owner)}</D:owner>` : ""}<D:timeout>Second-${seconds}</D:timeout><D:locktoken><D:href>${xmlEscape(token)}</D:href></D:locktoken><D:lockroot><D:href>${xmlEscape(href)}</D:href></D:lockroot></D:activelock></D:lockdiscovery></D:prop>`;
+}
+
+async function onLock(
+  db: Db,
+  user: DavUser,
+  segs: string[],
+  req: Request,
+): Promise<Response> {
+  if (segs.length === 0) return text(403, "Forbidden");
+
+  const body = await req.text().catch(() => "");
+  let created = false;
+
+  let node = (await resolveDavPath(db, user.id, segs)).node;
+
+  // lock-null：对尚不存在的资源加锁时先建 0 字节占位（Office 另存/新建会走到这里）
+  if (!node) {
+    const parentSegs = segs.slice(0, -1);
+    const parent = parentSegs.length
+      ? (await resolveDavPath(db, user.id, parentSegs)).node
+      : null;
+    if (parentSegs.length && (!parent || !parent.isFolder)) return conflict();
+
+    const now = new Date();
+    const id = crypto.randomUUID();
+    await db.insert(files).values({
+      id,
+      userId: user.id,
+      parentId: parent?.id ?? null,
+      name: segs[segs.length - 1],
+      isFolder: false,
+      size: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+    node = (await resolveDavPath(db, user.id, segs)).node;
+    created = true;
+  }
+
+  if (!node) return text(500, "Lock target unavailable");
+
+  const seconds = parseTimeoutSeconds(req.headers.get("timeout"), body);
+  const owner = parseOwner(body);
+  const token = `opaquelocktoken:${crypto.randomUUID()}`;
+  const expiresAt = new Date(Date.now() + seconds * 1000);
+
+  // 同一文件的旧锁直接替换，避免多把锁互相干扰
+  await db
+    .delete(webdavLocks)
+    .where(and(eq(webdavLocks.userId, user.id), eq(webdavLocks.fileId, node.id)))
+    .run();
+
+  await db.insert(webdavLocks).values({
+    id: token,
+    userId: user.id,
+    fileId: node.id,
+    expiresAt,
+    createdAt: new Date(),
+  });
+
+  await db.update(files).set({ isLocked: true }).where(eq(files.id, node.id)).run();
+
+  return new Response(activelockXml(token, davHref(segs, node.isFolder), seconds, owner), {
+    status: created ? 201 : 200,
+    headers: {
+      "Content-Type": 'application/xml; charset="utf-8"',
+      "Lock-Token": `<${token}>`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function onUnlock(
+  db: Db,
+  user: DavUser,
+  segs: string[],
+  req: Request,
+): Promise<Response> {
+  const raw = req.headers.get("lock-token") ?? "";
+  const token = raw.trim().replace(/^</, "").replace(/>$/, "");
+  if (!token) return text(400, "Lock-Token header required");
+
+  const { node } = await resolveDavPath(db, user.id, segs);
+  if (!node) return notFound();
+
+  const row = await db
+    .select({ id: webdavLocks.id })
+    .from(webdavLocks)
+    .where(and(eq(webdavLocks.id, token), eq(webdavLocks.fileId, node.id)))
+    .get();
+  if (!row) return text(409, "Lock token mismatch");
+
+  await db.delete(webdavLocks).where(eq(webdavLocks.id, token)).run();
+
+  const remain = await db
+    .select({ id: webdavLocks.id })
+    .from(webdavLocks)
+    .where(eq(webdavLocks.fileId, node.id))
+    .get();
+  if (!remain) {
+    await db.update(files).set({ isLocked: false }).where(eq(files.id, node.id)).run();
+  }
+
+  return new Response(null, { status: 204 });
+}
+
+// ---------- PROPPATCH ----------
+
+async function onProppatch(
+  db: Db,
+  user: DavUser,
+  segs: string[],
+  req: Request,
+): Promise<Response> {
+  const { node } = await resolveDavPath(db, user.id, segs);
+  if (!node) return notFound();
+
+  const body = await req.text().catch(() => "");
+  const href = davHref(segs, node.isFolder);
+
+  // Office 保存时会用微软扩展属性覆盖修改时间
+  const win32 = /Win32LastModifiedTime[^>]*>([^<]+)</i.exec(body);
+  const davModified = /(?:D:)?getlastmodified[^>]*>([^<]+)</i.exec(body);
+
+  const propName = win32
+    ? '<Z:Win32LastModifiedTime xmlns:Z="urn:schemas-microsoft-com:"/>'
+    : "<D:getlastmodified/>";
+  const rawValue = (win32?.[1] ?? davModified?.[1] ?? "").trim();
+
+  let ok = false;
+  if (rawValue) {
+    const parsed = new Date(rawValue);
+    if (!Number.isNaN(parsed.getTime())) {
+      await db
+        .update(files)
+        .set({ updatedAt: parsed })
+        .where(eq(files.id, node.id))
+        .run();
+      ok = true;
+    }
+  } else {
+    // 没有可识别的时间属性：按成功处理，避免 Office 直接断开
+    ok = true;
+  }
+
+  const xml = `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>${xmlEscape(href)}</D:href><D:propstat><D:prop>${propName}</D:prop><D:status>HTTP/1.1 ${ok ? "200 OK" : "403 Forbidden"}</D:status></D:propstat></D:response></D:multistatus>`;
+
+  return new Response(xml, {
+    status: 207,
+    headers: {
+      "Content-Type": 'application/xml; charset="utf-8"',
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 // ---------- 入口 ----------
+
+/** 清理过期锁：每次请求顺手做一次，成本是一条 DELETE */
+async function purgeExpiredLocks(db: Db): Promise<void> {
+  const now = new Date();
+  const rows = await db
+    .select({ id: webdavLocks.id, fileId: webdavLocks.fileId })
+    .from(webdavLocks)
+    .where(lt(webdavLocks.expiresAt, now))
+    .all();
+  if (rows.length === 0) return;
+
+  await db.delete(webdavLocks).where(lt(webdavLocks.expiresAt, now)).run();
+
+  const fileIds = [...new Set(rows.map((r) => r.fileId))];
+  for (let i = 0; i < fileIds.length; i += 50) {
+    await db
+      .update(files)
+      .set({ isLocked: false })
+      .where(inArray(files.id, fileIds.slice(i, i + 50)))
+      .run();
+  }
+}
 
 export async function handleWebDAV(req: Request, env: Env): Promise<Response> {
   try {
@@ -449,6 +815,9 @@ export async function handleWebDAV(req: Request, env: Env): Promise<Response> {
     const db = getDb(env);
     const url = new URL(req.url);
     const segs = davSegments(url.pathname);
+
+    // 顺手清理过期锁，避免无人 UNLOCK 时留下永久锁定
+    await purgeExpiredLocks(db);
 
     switch (req.method) {
       case "PROPFIND":
@@ -464,6 +833,14 @@ export async function handleWebDAV(req: Request, env: Env): Promise<Response> {
         return await onDelete(db, user, segs);
       case "MOVE":
         return await onMove(db, user, segs, req, url);
+      case "COPY":
+        return await onCopy(db, env, user, segs, req, url);
+      case "LOCK":
+        return await onLock(db, user, segs, req);
+      case "UNLOCK":
+        return await onUnlock(db, user, segs, req);
+      case "PROPPATCH":
+        return await onProppatch(db, user, segs, req);
       default:
         return methodNotAllowed();
     }

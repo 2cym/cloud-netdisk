@@ -65,6 +65,8 @@ export const files = sqliteTable(
     nodeId: text("node_id"),
     // 文件内容 SHA-256（小写十六进制），用于秒传去重；历史数据为 null
     hash: text("hash"),
+    // WebDAV 写锁状态：由 webdav_locks 维护，便于快速判断
+    isLocked: integer("is_locked", { mode: "boolean" }).notNull().default(false),
     isDeleted: integer("is_deleted", { mode: "boolean" }).notNull().default(false),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })
@@ -185,6 +187,31 @@ export const auditLogs = sqliteTable(
     createdIdx: index("idx_audit_logs_created").on(t.createdAt),
   }),
 );
+
+// WebDAV 写锁：Office 打开文档编辑时申请，过期后由请求钩子清理
+export const webdavLocks = sqliteTable(
+  "webdav_locks",
+  {
+    // 完整 lock token，形如 opaquellocktoken:<uuid>
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fileId: text("file_id")
+      .notNull()
+      .references(() => files.id, { onDelete: "cascade" }),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => ({
+    fileIdx: index("idx_webdav_locks_file").on(t.fileId),
+    expiryIdx: index("idx_webdav_locks_expiry").on(t.expiresAt),
+  }),
+);
+
+export type WebdavLockRow = typeof webdavLocks.$inferSelect;
 
 export type AuditLogRow = typeof auditLogs.$inferSelect;
 export type NewAuditLogRow = typeof auditLogs.$inferInsert;
