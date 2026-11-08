@@ -1,0 +1,154 @@
+export const runtime = "nodejs";
+
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, eq } from "drizzle-orm";
+import { getDb, type Env } from "@/lib/db";
+import { files } from "@/drizzle/schema";
+import { createAuth } from "@/lib/auth";
+import { getStorageForNode } from "@/lib/storage-nodes";
+
+/**
+ * 在线预览：把客户端的 Range 原样转发给 B2，并把 200/206/416 与
+ * Content-Range / Accept-Ranges 原样回吐，让视频可拖动进度条。
+ *
+ * 全程 `new Response(res.body)` 直接透传 ReadableStream，
+ * 绝不 arrayBuffer() 聚合，避免 Worker 128MB 内存上限被打爆（1102）。
+ */
+
+/** 会把上传内容当可执行文档解析的类型，一律降级为纯文本，防止同源 XSS */
+const FORCE_TEXT = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "application/xml",
+  "text/xml",
+  "application/javascript",
+  "text/javascript",
+  "application/ecmascript",
+  "text/css",
+]);
+
+function resolveContentType(mime: string | null): {
+  type: string;
+  sandbox: boolean;
+} {
+  const m = (mime || "").toLowerCase().split(";")[0].trim();
+  if (!m) return { type: "application/octet-stream", sandbox: false };
+
+  if (FORCE_TEXT.has(m)) {
+    // 纯文本方式返回：iframe 里只是源码，不会执行脚本
+    return { type: "text/plain; charset=utf-8", sandbox: false };
+  }
+  if (m === "image/svg+xml") {
+    // SVG 可内嵌脚本：保留类型以便 <img> 正常显示，但用 CSP sandbox 禁止执行
+    return { type: m, sandbox: true };
+  }
+  return { type: m, sandbox: false };
+}
+
+function inlineDisposition(name: string) {
+  const ascii = name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+async function resolveFile(id: string) {
+  const { env } = await getCloudflareContext({ async: true });
+  const e = env as unknown as Env;
+  const { auth } = createAuth(e);
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { error: NextResponse.json({ error: "unauthorized" }, { status: 401 }) };
+  }
+
+  const db = getDb(e);
+  const row = await db
+    .select()
+    .from(files)
+    .where(and(eq(files.id, id), eq(files.userId, session.user.id)))
+    .get();
+
+  if (!row || row.isFolder || !row.r2Key) {
+    return { error: NextResponse.json({ error: "not_found" }, { status: 404 }) };
+  }
+  return { e, db, row };
+}
+
+async function buildResponse(req: Request, id: string, withBody: boolean) {
+  const resolved = await resolveFile(id);
+  if ("error" in resolved) return resolved.error;
+  const { e, db, row } = resolved;
+
+  const range = req.headers.get("range");
+  const storage = await getStorageForNode(db, e, row.nodeId);
+
+  let upstream: Response;
+  try {
+    upstream = await storage.getObject(row.r2Key as string, range);
+  } catch (err) {
+    console.error("Preview upstream error:", err);
+    return NextResponse.json({ error: "upstream_error" }, { status: 502 });
+  }
+
+  // 非法/越界 Range：按 S3 语义回 416，并带上总长度
+  if (upstream.status === 416) {
+    const headers = new Headers({
+      "Content-Range": upstream.headers.get("content-range") || `bytes */${row.size}`,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, no-store",
+    });
+    return new Response(null, { status: 416, headers });
+  }
+
+  if (!upstream.ok) {
+    return NextResponse.json(
+      { error: "object_missing" },
+      { status: upstream.status === 404 ? 404 : 502 },
+    );
+  }
+
+  const { type, sandbox } = resolveContentType(row.mime);
+  const headers = new Headers();
+  headers.set("Content-Type", type);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Content-Disposition", inlineDisposition(row.name));
+  // 私有内容不做共享缓存；浏览器可自行对同一 URL 做条件请求
+  headers.set("Cache-Control", "private, max-age=0, must-revalidate");
+  headers.set("X-Content-Type-Options", "nosniff");
+  // 允许 <iframe>/媒体元素跨域加载（同源场景下无副作用）
+  headers.set("Access-Control-Allow-Origin", "*");
+  headers.set(
+    "Access-Control-Expose-Headers",
+    "Content-Length, Content-Range, Accept-Ranges",
+  );
+  if (sandbox) {
+    headers.set(
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
+  }
+
+  const len = upstream.headers.get("content-length");
+  if (len) headers.set("Content-Length", len);
+  const cr = upstream.headers.get("content-range");
+  if (cr) headers.set("Content-Range", cr);
+
+  // 流式透传：直接把上游 ReadableStream 交给运行时，零拷贝、零聚合
+  return new Response(withBody ? (upstream.body as ReadableStream) : null, {
+    status: upstream.status, // 200 或 206
+    headers,
+  });
+}
+
+export async function GET(
+  req: Request,
+  { params }: { params: { id: string } },
+) {
+  return buildResponse(req, params.id, true);
+}
+
+export async function HEAD(
+  req: Request,
+  { params }: { params: { id: string } },
+) {
+  return buildResponse(req, params.id, false);
+}

@@ -10,10 +10,12 @@ import type { FileRowDTO } from "@/app/drive/page";
 export function FileCard({
   file,
   onOpen,
+  onPreview,
   onDelete,
 }: {
   file: FileRowDTO;
   onOpen?: () => void;
+  onPreview?: () => void;
   onDelete: () => void;
 }) {
   const Icon = file.isFolder ? FolderClosed : FileText;
@@ -24,17 +26,14 @@ export function FileCard({
     <div className="group grid grid-cols-[1fr_110px_130px_128px] px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60">
       <div
         className="flex items-center gap-3 min-w-0 cursor-pointer"
-        onClick={onOpen}
-        role={onOpen ? "button" : undefined}
+        onClick={file.isFolder ? onOpen : onPreview}
+        role="button"
+        title={file.isFolder ? "打开文件夹" : "预览"}
       >
         <Icon className="size-4 shrink-0 text-ink-400" strokeWidth={1.8} />
-        {href ? (
-          <a href={href} download className="truncate text-ink-900 hover:underline">
-            {file.name}
-          </a>
-        ) : (
-          <span className="truncate text-ink-900">{file.name}</span>
-        )}
+        <span className="truncate text-ink-900 group-hover:underline">
+          {file.name}
+        </span>
       </div>
 
       <span className="text-[12px] text-ink-400">
@@ -61,6 +60,17 @@ export function FileCard({
             download
             className="size-7 grid place-items-center rounded-md text-ink-400 hover:text-ink-700 hover:bg-ink-100 transition"
             aria-label="下载"
+          >
+            <Download className="size-3.5" strokeWidth={1.8} />
+          </motion.a>
+        )}
+        {file.isFolder && (
+          <motion.a
+            whileTap={{ scale: 0.98 }}
+            href={`/api/download/folder/${file.id}`}
+            className="size-7 grid place-items-center rounded-md text-ink-400 hover:text-ink-700 hover:bg-ink-100 transition"
+            aria-label="打包下载文件夹"
+            title="打包下载（ZIP）"
           >
             <Download className="size-3.5" strokeWidth={1.8} />
           </motion.a>

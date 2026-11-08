@@ -7,6 +7,7 @@ import { FileCard } from "@/components/FileCard";
 import { Sidebar } from "@/components/Sidebar";
 import { Topbar } from "@/components/Topbar";
 import { UploadDropzone } from "@/components/UploadDropzone";
+import { PreviewModal } from "@/components/PreviewModal";
 
 export type FileRowDTO = {
   id: string;
@@ -38,6 +39,7 @@ export default function DrivePage() {
   const [search, setSearch] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [type, setType] = useState("");
+  const [preview, setPreview] = useState<FileRowDTO | null>(null);
 
   // 300ms 防抖：停止输入 300ms 后才触发搜索
   useEffect(() => {
@@ -175,6 +177,7 @@ export default function DrivePage() {
                       key={f.id}
                       file={f}
                       onOpen={f.isFolder ? () => enter(f.id) : undefined}
+                      onPreview={f.isFolder ? undefined : () => setPreview(f)}
                       onDelete={() => remove(f.id)}
                     />
                   ))}
@@ -183,6 +186,10 @@ export default function DrivePage() {
             </div>
           </div>
       </main>
+
+      {preview && (
+        <PreviewModal file={preview} onClose={() => setPreview(null)} />
+      )}
     </div>
   );
 }

@@ -141,6 +141,18 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
       };
     },
 
+    /**
+     * 取对象原始响应（支持 Range 透传）。
+     * 预览接口需要完整拿到 200/206/416 状态与 Content-Range 头，
+     * 因此直接返回底层 Response，由调用方决定如何透传。
+     */
+    async getObject(key: string, range?: string | null) {
+      const url = `${bucketUrl}/${key}`;
+      const headers: Record<string, string> = {};
+      if (range) headers["Range"] = range;
+      return aws.fetch(url, { method: "GET", headers });
+    },
+
     async remove(key: string) {
       const url = `${bucketUrl}/${key}`;
       const res = await aws.fetch(url, { method: "DELETE" });

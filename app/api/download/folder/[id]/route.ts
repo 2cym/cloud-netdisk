@@ -1,0 +1,203 @@
+export const runtime = "nodejs";
+
+import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { and, eq } from "drizzle-orm";
+import { getDb, type Db, type Env } from "@/lib/db";
+import { files } from "@/drizzle/schema";
+import { createAuth } from "@/lib/auth";
+import { getStorageForNode } from "@/lib/storage-nodes";
+import { Zip, ZipPassThrough } from "fflate";
+
+/**
+ * 文件夹流式打包下载。
+ *
+ * 关键约束（Worker 128MB 内存上限）：
+ * - 全程 TransformStream + ReadableStream pipe，绝不 arrayBuffer() 聚合；
+ * - 每个文件从 B2 读到一块就往 zip 里压一块，边读边写；
+ * - 采用 ZIP Store（不压缩）模式，避免同步 deflate 打断流式背压；
+ * - 不设置 Content-Length，由 chunked 传输完成。
+ */
+
+type Entry = {
+  path: string; // 相对根目录的路径，含文件名
+  key: string; // B2 对象键
+  nodeId: string | null;
+};
+
+/** 广度优先收集目录下所有文件（跳过回收站中的节点），并构造相对路径 */
+async function collectEntries(
+  db: Db,
+  userId: string,
+  rootId: string,
+): Promise<Entry[]> {
+  const out: Entry[] = [];
+  const queue: { id: string; path: string }[] = [{ id: rootId, path: "" }];
+
+  while (queue.length) {
+    const node = queue.shift()!;
+    const children = await db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.userId, userId),
+          eq(files.parentId, node.id),
+          eq(files.isDeleted, false),
+        ),
+      )
+      .all();
+
+    for (const c of children) {
+      const p = node.path ? `${node.path}/${c.name}` : c.name;
+      if (c.isFolder) {
+        queue.push({ id: c.id, path: p });
+      } else if (c.r2Key) {
+        out.push({ path: p, key: c.r2Key, nodeId: c.nodeId ?? null });
+      }
+    }
+  }
+
+  return out;
+}
+
+/** 同名条目去重，避免 ZIP 内重复路径导致解压冲突 */
+function uniquePath(path: string, used: Set<string>): string {
+  if (!used.has(path)) {
+    used.add(path);
+    return path;
+  }
+  const slash = path.lastIndexOf("/");
+  const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
+  const base = slash >= 0 ? path.slice(slash + 1) : path;
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : "";
+
+  for (let i = 1; i < 1000; i++) {
+    const candidate = `${dir}${stem} (${i})${ext}`;
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `${path}-${Date.now()}`;
+  used.add(fallback);
+  return fallback;
+}
+
+function attachmentDisposition(name: string) {
+  const ascii = name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+export async function GET(
+  _req: Request,
+  { params }: { params: { id: string } },
+) {
+  const { env } = await getCloudflareContext({ async: true });
+  const e = env as unknown as Env;
+  const { auth } = createAuth(e);
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const userId = session.user.id;
+  const db = getDb(e);
+
+  const root = await db
+    .select()
+    .from(files)
+    .where(and(eq(files.id, params.id), eq(files.userId, userId)))
+    .get();
+  if (!root || !root.isFolder || root.isDeleted) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  const entries = await collectEntries(db, userId, root.id);
+  const rootName = root.name;
+
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+
+  // fflate 的 Zip 是「推送式」：回调同步产出压缩块，这里先入队，
+  // 再由 drain() 逐块写入 TransformStream，await writer.write 天然形成背压。
+  const queue: Uint8Array[] = [];
+  let zipError: Error | null = null;
+
+  const zip = new Zip((err, data) => {
+    if (err) {
+      zipError = err;
+      return;
+    }
+    if (data && data.length) queue.push(data);
+  });
+
+  async function drain() {
+    while (queue.length) {
+      const chunk = queue.shift()!;
+      await writer.write(chunk);
+    }
+  }
+
+  const used = new Set<string>();
+  const zipPath = (p: string) => `${rootName}/${p}`;
+
+  void (async () => {
+    try {
+      for (const entry of entries) {
+        if (zipError) break;
+
+        const name = uniquePath(zipPath(entry.path), used);
+        const zEntry = new ZipPassThrough(name);
+        zip.add(zEntry);
+
+        const storage = await getStorageForNode(db, e, entry.nodeId);
+        let upstream: Response | null = null;
+        try {
+          upstream = await storage.getObject(entry.key);
+        } catch (err) {
+          console.error(`ZIP 读取对象失败: ${entry.key}`, err);
+        }
+
+        if (!upstream || !upstream.ok || !upstream.body) {
+          // 对象缺失时写入空条目，保证压缩包结构完整
+          zEntry.push(new Uint8Array(0), true);
+          await drain();
+          continue;
+        }
+
+        const reader = upstream.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.length) {
+            zEntry.push(value, false);
+            await drain();
+          }
+        }
+        zEntry.push(new Uint8Array(0), true);
+        await drain();
+      }
+
+      zip.end();
+      await drain();
+      await writer.close();
+    } catch (err) {
+      // 客户端断开或上游异常：直接中止流，不做内存兜底
+      try {
+        await writer.abort(err);
+      } catch {}
+    }
+  })();
+
+  const headers = new Headers({
+    "Content-Type": "application/zip",
+    "Content-Disposition": attachmentDisposition(`${root.name}.zip`),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+
+  return new Response(readable as ReadableStream, { headers });
+}
