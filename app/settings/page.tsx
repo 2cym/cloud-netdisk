@@ -15,6 +15,7 @@ import {
 } from "@/lib/wallpaper";
 import { BUILT_IN_WALLPAPERS } from "@/lib/wallpaper-constants";
 import { useGlassSurface } from "@/components/GlassWrapper";
+import { MobileNavToggle } from "@/components/MobileNav";
 import { isMainAdmin } from "@/lib/roles";
 import { parsePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -95,13 +96,14 @@ export default function SettingsPage() {
         <div
           ref={headerGlassRef}
           style={{ position: "relative", zIndex: 20 }}
-          className="h-16 px-6 flex items-center rounded-2xl border border-hairline glass-surface"
+          className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface"
         >
+          <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">设置</div>
         </div>
       </div>
 
-      <main className="app-content px-6 pb-16">
+      <main className="app-content px-3 sm:px-6 pb-16">
         <div className="max-w-[640px] mx-auto space-y-10">
             {/* 外观模式 */}
             <section>
@@ -109,7 +111,7 @@ export default function SettingsPage() {
               <p className="text-[12px] text-ink-400 mb-4">
                 切换浅色 / 暗色，跟随系统设置时会自动适配。
               </p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <ThemeCard
                   active={mounted && resolvedTheme === "light"}
                   onClick={() => setTheme("light")}
@@ -224,7 +226,7 @@ export default function SettingsPage() {
                 <p className="text-[12px] text-ink-400 mb-3">
                   内置 {BUILT_IN_WALLPAPERS.length} 张高清壁纸，点击即可设为全局背景。
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {BUILT_IN_WALLPAPERS.map((p) => {
                     const selected = wpMode === "gallery" && wpUrl === p;
                     return (
@@ -262,7 +264,7 @@ export default function SettingsPage() {
                 选择全局表面（侧边栏、顶栏、弹窗）的视觉材质。液态玻璃由 WebGL
                 绘制物理折射，浏览器不支持时自动降级为毛玻璃。
               </p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {MATERIALS.map((m) => (
                   <MaterialCard
                     key={m.key}

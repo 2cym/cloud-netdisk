@@ -186,3 +186,78 @@ html[data-wallpaper] .app-shell {
     transform: translateX(100%);
   }
 }
+
+/* ---------- 移动端适配（< 1024px） ---------- */
+
+/*
+ * 侧边栏改为抽屉：默认移出视口，由 <html data-mobile-nav="open"> 拉出。
+ * 见 components/MobileNav.tsx。
+ */
+@media (max-width: 1023px) {
+  .app-sidebar {
+    left: 8px;
+    top: 8px;
+    bottom: 8px;
+    width: 256px;
+    z-index: 60;
+    transform: translateX(calc(-100% - 24px));
+    transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  html[data-mobile-nav="open"] .app-sidebar {
+    transform: translateX(0);
+  }
+
+  html[data-mobile-nav="open"] {
+    overflow: hidden;
+  }
+
+  /* 抽屉遮罩：body::before 无需在各页面插入额外 DOM */
+  html[data-mobile-nav="open"] body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.28);
+    z-index: 55;
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+
+  .app-topbar {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+  }
+
+  .app-content {
+    padding-left: 8px;
+    padding-right: 8px;
+    padding-top: 84px;
+  }
+
+  /* 后台没有顶部导航栏，不需要为它留白 */
+  .app-content.admin-content {
+    padding-top: 16px;
+  }
+
+  /* 后台表格列数多：保持列宽，卡片内横向滚动，避免挤压变形 */
+  .admin-scroll > * {
+    min-width: 760px;
+  }
+}
+
+/* 触屏设备没有 hover：操作按钮常显，避免"看不见按钮" */
+@media (hover: none) {
+  .touch-actions {
+    opacity: 1 !important;
+  }
+}
+
+/* 移动端隐藏滚动条，保持干净的横向滚动区 */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

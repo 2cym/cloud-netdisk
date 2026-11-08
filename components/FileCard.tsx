@@ -23,7 +23,7 @@ export function FileCard({
   const [shareOpen, setShareOpen] = useState(false);
 
   return (
-    <div className="group grid grid-cols-[1fr_110px_130px_128px] px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60">
+    <div className="group grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_128px] px-3 lg:px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60">
       <div
         className="flex items-center gap-3 min-w-0 cursor-pointer"
         onClick={file.isFolder ? onOpen : onPreview}
@@ -36,13 +36,15 @@ export function FileCard({
         </span>
       </div>
 
-      <span className="text-[12px] text-ink-400">
+      <span className="text-[12px] text-ink-400 tabular-nums">
         {file.isFolder ? "—" : formatBytes(file.size)}
       </span>
 
-      <span className="text-[12px] text-ink-400">{formatDate(file.updatedAt)}</span>
+      <span className="hidden lg:block text-[12px] text-ink-400">
+        {formatDate(file.updatedAt)}
+      </span>
 
-      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="touch-actions flex items-center gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
         {!file.isFolder && (
           <motion.button
             whileTap={{ scale: 0.98 }}

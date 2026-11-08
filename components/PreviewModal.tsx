@@ -87,10 +87,10 @@ export function PreviewModal({
         <a
           href={`/api/download/${file.id}`}
           download
-          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-md text-[12px] bg-white/10 hover:bg-white/20 transition"
+          className="h-8 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-md text-[12px] bg-white/10 hover:bg-white/20 transition shrink-0"
         >
           <Download className="size-3.5" strokeWidth={1.8} />
-          下载
+          <span className="hidden sm:inline">下载</span>
         </a>
         <button
           onClick={onClose}

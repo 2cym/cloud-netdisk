@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
 import { hasPermission, type Permission } from "@/lib/permissions";
+import { MobileNavToggle, closeMobileNav } from "@/components/MobileNav";
 
 const MENUS: { href: string; label: string; icon: typeof Users; permission: Permission | null }[] = [
   { href: "/admin/users", label: "人员管理", icon: Users, permission: "manage_users_read" },
@@ -129,6 +130,7 @@ export default function AdminLayout({
               <Link
                 key={m.href}
                 href={m.href}
+                onClick={() => closeMobileNav()}
                 className={cn(
                   "w-full h-9 px-3 mb-0.5 inline-flex items-center gap-2.5 rounded-md text-[13px] transition",
                   "text-ink-600 hover:bg-ink-50",
@@ -154,7 +156,12 @@ export default function AdminLayout({
         </aside>
       </div>
 
-      <main className="app-content min-w-0 px-6 pb-8">{children}</main>
+      <main className="app-content admin-content min-w-0 px-3 sm:px-6 pb-8">
+        <div className="lg:hidden mb-4">
+          <MobileNavToggle />
+        </div>
+        {children}
+      </main>
     </div>
   );
 }

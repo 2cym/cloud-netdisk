@@ -187,7 +187,7 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
+      <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
         <div className={cn(GRID, "px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500")}>
           <span>邮箱</span>
           <span>角色</span>

@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { motion } from "framer-motion";
 import { RotateCcw, Trash2, FileText, FolderClosed, Trash } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
+import { MobileNavToggle } from "@/components/MobileNav";
 import { SkeletonRow } from "@/components/ui/Skeleton";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { formatBytes, formatDate } from "@/lib/utils";
@@ -63,9 +64,11 @@ export default function TrashPage() {
         <div
           ref={glassRef}
           style={{ position: "relative", zIndex: 20 }}
-          className="h-16 px-6 flex items-center justify-between rounded-2xl border border-hairline glass-surface"
+          className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface"
         >
+          <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">回收站</div>
+          <div className="flex-1" />
           {rows && rows.length > 0 && (
             <motion.button
               whileTap={{ scale: 0.98 }}
@@ -79,20 +82,23 @@ export default function TrashPage() {
         </div>
       </div>
 
-      <main className="app-content px-6 pb-16">
+      <main className="app-content px-3 sm:px-6 pb-16">
         <div className="max-w-[1100px] mx-auto">
           <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
-              <div className="grid grid-cols-[1fr_110px_130px_160px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+              <div className="grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_160px] px-3 lg:px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>
-                <span>删除时间</span>
+                <span className="hidden lg:block">删除时间</span>
                 <span>操作</span>
               </div>
 
               {rows === null && (
                 <div className="divide-y divide-hairline">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <SkeletonRow key={i} grid="grid-cols-[1fr_110px_130px_160px]" />
+                    <SkeletonRow
+                      key={i}
+                      grid="grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_160px]"
+                    />
                   ))}
                 </div>
               )}
@@ -108,7 +114,7 @@ export default function TrashPage() {
                   {rows.map((f) => (
                     <div
                       key={f.id}
-                      className="group grid grid-cols-[1fr_110px_130px_160px] px-4 h-12 items-center text-[13px] hover:bg-ink-50/60"
+                      className="group grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_160px] px-3 lg:px-4 h-12 items-center text-[13px] hover:bg-ink-50/60"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {f.isFolder ? (
@@ -121,10 +127,10 @@ export default function TrashPage() {
                       <span className="text-[12px] text-ink-400">
                         {f.isFolder ? "—" : formatBytes(f.size)}
                       </span>
-                      <span className="text-[12px] text-ink-400">
+                      <span className="hidden lg:block text-[12px] text-ink-400">
                         {f.deletedAt ? formatDate(f.deletedAt) : "—"}
                       </span>
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="touch-actions flex items-center gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
                         <motion.button
                           whileTap={{ scale: 0.98 }}
                           onClick={() => restore(f.id)}

@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { motion } from "framer-motion";
 import { FileText, Link2, X, Lock } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
+import { MobileNavToggle } from "@/components/MobileNav";
 import { SkeletonRow } from "@/components/ui/Skeleton";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { formatBytes, formatDate } from "@/lib/utils";
@@ -63,27 +64,32 @@ export default function SharesPage() {
         <div
           ref={glassRef}
           style={{ position: "relative", zIndex: 20 }}
-          className="h-16 px-6 flex items-center justify-between rounded-2xl border border-hairline glass-surface"
+          className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface"
         >
+          <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">我的分享</div>
+          <div className="flex-1" />
         </div>
       </div>
 
-      <main className="app-content px-6 pb-16">
+      <main className="app-content px-3 sm:px-6 pb-16">
         <div className="max-w-[1100px] mx-auto">
           <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
-              <div className="grid grid-cols-[1fr_110px_90px_150px_120px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+              <div className="grid grid-cols-[1fr_64px_96px] lg:grid-cols-[1fr_110px_90px_150px_120px] px-3 lg:px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>文件</span>
                 <span>大小</span>
-                <span>密码</span>
-                <span>过期时间</span>
+                <span className="hidden lg:block">密码</span>
+                <span className="hidden lg:block">过期时间</span>
                 <span>操作</span>
               </div>
 
               {rows === null && (
                 <div className="divide-y divide-hairline">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <SkeletonRow key={i} grid="grid-cols-[1fr_110px_90px_150px_120px]" />
+                    <SkeletonRow
+                      key={i}
+                      grid="grid-cols-[1fr_64px_96px] lg:grid-cols-[1fr_110px_90px_150px_120px]"
+                    />
                   ))}
                 </div>
               )}
@@ -99,7 +105,7 @@ export default function SharesPage() {
                   {rows.map((s) => (
                     <div
                       key={s.id}
-                      className="group grid grid-cols-[1fr_110px_90px_150px_120px] px-4 h-12 items-center text-[13px] hover:bg-ink-50/60"
+                      className="group grid grid-cols-[1fr_64px_96px] lg:grid-cols-[1fr_110px_90px_150px_120px] px-3 lg:px-4 h-12 items-center text-[13px] hover:bg-ink-50/60"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <FileText className="size-4 shrink-0 text-ink-400" strokeWidth={1.8} />
@@ -111,14 +117,14 @@ export default function SharesPage() {
                         >
                           <Link2 className="size-3.5" strokeWidth={1.8} />
                         </button>
-                        <span className="text-[11px] text-ink-400 shrink-0">
+                        <span className="hidden sm:inline text-[11px] text-ink-400 shrink-0">
                           下载 {s.downloadCount}
                         </span>
                       </div>
                       <span className="text-[12px] text-ink-400">
                         {formatBytes(s.fileSize)}
                       </span>
-                      <span className="text-[12px] text-ink-400 inline-flex items-center gap-1">
+                      <span className="hidden lg:inline-flex text-[12px] text-ink-400 items-center gap-1">
                         {s.hasPassword ? (
                           <>
                             <Lock className="size-3" strokeWidth={1.8} /> 有
@@ -127,7 +133,7 @@ export default function SharesPage() {
                           "无"
                         )}
                       </span>
-                      <span className="text-[12px] text-ink-400">
+                      <span className="hidden lg:block text-[12px] text-ink-400">
                         {s.expiresAt ? formatDate(s.expiresAt) : "永久"}
                       </span>
                       <div className="flex items-center gap-1">

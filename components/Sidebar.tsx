@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useGlassSurface } from "@/components/GlassWrapper";
+import { closeMobileNav } from "@/components/MobileNav";
 
 type NavItem = { key: string; label: string; href: string; icon: LucideIcon };
 
@@ -98,7 +99,10 @@ export function Sidebar() {
             <motion.button
               key={it.key}
               whileTap={{ scale: 0.98 }}
-              onClick={() => router.push(it.href)}
+              onClick={() => {
+                closeMobileNav();
+                router.push(it.href);
+              }}
               className={cn(
                 "w-full h-9 px-3 mb-0.5 inline-flex items-center gap-2.5 rounded-md text-[13px] transition",
                 "text-ink-600 hover:bg-ink-50",

@@ -96,7 +96,7 @@ export default function AdminAuditPage() {
         </select>
       </div>
 
-      <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
+      <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
         <div className="grid grid-cols-[150px_1fr_110px_150px_1fr] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>时间</span>
           <span>操作者</span>

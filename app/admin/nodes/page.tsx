@@ -156,12 +156,12 @@ export default function AdminNodesPage() {
 
       {/* 添加节点表单（仅读写权限可见） */}
       {canWrite && (
-        <div className="rounded-2xl border border-hairline bg-white p-4 mb-6 max-w-[560px]">
+        <div className="rounded-2xl border border-hairline bg-white p-4 mb-6 w-full max-w-[560px] min-w-0">
           <div className="text-[13px] font-medium text-ink-700 mb-1">添加节点</div>
           <div className="text-[12px] text-ink-400 mb-3">
             默认使用 B2 节点，系统会自动填充 Endpoint 和 Region，只需填入密钥即可。
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="col-span-2 block">
               <span className="text-[12px] text-ink-500">节点名称（可选）</span>
               <input
@@ -203,7 +203,7 @@ export default function AdminNodesPage() {
             高级选项（自定义 Endpoint / Region / Bucket）
           </button>
           {advancedOpen && (
-            <div className="mt-2 grid grid-cols-2 gap-3 rounded-lg border border-dashed border-hairline bg-ink-50/50 p-3">
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-dashed border-hairline bg-ink-50/50 p-3">
               <label className="col-span-1 block">
                 <span className="text-[12px] text-ink-500">Endpoint</span>
                 <input
@@ -245,7 +245,7 @@ export default function AdminNodesPage() {
       )}
 
       {/* 节点列表 */}
-      <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
+      <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
         <div className="grid grid-cols-[1fr_1fr_120px_90px_130px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>节点</span>
           <span>Endpoint</span>

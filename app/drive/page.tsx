@@ -118,19 +118,19 @@ export default function DrivePage() {
           onSearchChange={setSearch}
         />
       </div>
-      <main className="app-content px-6 pb-16">
+      <main className="app-content px-3 sm:px-6 pb-16">
         <div className="max-w-[1100px] mx-auto">
           <UploadDropzone parentId={parentId} onUploaded={onUploaded} />
 
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar">
             {TYPE_FILTERS.map((f) => (
               <button
                 key={f.key}
                 onClick={() => setType(f.key)}
                 className={
                   type === f.key
-                    ? "h-7 px-3 rounded-full bg-ink-900 text-white text-[12px] transition"
-                    : "h-7 px-3 rounded-full border border-hairline text-ink-600 hover:bg-ink-50 text-[12px] transition"
+                    ? "h-7 px-3 rounded-full bg-ink-900 text-white text-[12px] transition shrink-0"
+                    : "h-7 px-3 rounded-full border border-hairline text-ink-600 hover:bg-ink-50 text-[12px] transition shrink-0"
                 }
               >
                 {f.label}
@@ -149,10 +149,10 @@ export default function DrivePage() {
           </h2>
 
           <div className="rounded-2xl border border-hairline bg-white overflow-hidden">
-              <div className="grid grid-cols-[1fr_110px_130px_128px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+              <div className="grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_128px] px-3 lg:px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
                 <span>名称</span>
                 <span>大小</span>
-                <span>修改时间</span>
+                <span className="hidden lg:block">修改时间</span>
                 <span>操作</span>
               </div>
 
