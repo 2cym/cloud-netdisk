@@ -11,6 +11,7 @@ import { useWallpaper } from "@/lib/wallpaper";
  *
  * 遮罩层：浅色模式盖白灰（压暗花哨壁纸、保住深色文字的对比度），
  * 暗色模式盖深黑（保证浅色文字与毛玻璃卡片可读）。
+ * 不透明度由设置页滑块控制，写入 --wp-opacity（0–1），见 app/globals.css 的 .wp-mask。
  */
 export function WallpaperBackground() {
   const { url } = useWallpaper();
@@ -23,7 +24,7 @@ export function WallpaperBackground() {
       style={{ backgroundImage: `url(${url})` }}
       aria-hidden="true"
     >
-      <div className="absolute inset-0 bg-white/40 dark:bg-black/50" />
+      <div className="wp-mask absolute inset-0" />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { storageNodes } from "@/drizzle/schema";
+import { eq, sql } from "drizzle-orm";
+import { files, storageNodes } from "@/drizzle/schema";
 import { requirePermission } from "@/lib/authz";
 
 export const runtime = "nodejs";
@@ -13,6 +14,31 @@ export async function GET() {
     .from(storageNodes)
     .all();
 
+  // 按节点聚合未删除文件占用（文件夹 size 恒为 0，无需排除）
+  const grouped = await db
+    .select({
+      nodeId: files.nodeId,
+      used: sql<number>`coalesce(sum(${files.size}), 0)`,
+    })
+    .from(files)
+    .where(eq(files.isDeleted, false))
+    .groupBy(files.nodeId)
+    .all();
+
+  const usage = new Map<string, number>();
+  let unassignedBytes = 0;
+  let totalUsedBytes = 0;
+  for (const g of grouped) {
+    const used = Number(g.used ?? 0);
+    totalUsedBytes += used;
+    if (g.nodeId == null) {
+      // 历史文件未记录节点，实际落在环境变量指向的默认 B2 桶
+      unassignedBytes += used;
+    } else {
+      usage.set(g.nodeId, used);
+    }
+  }
+
   // 密钥类字段绝不回传：accessKey 只露前 4 位，secretKey 只暴露是否已配置
   const nodes = rows.map((n) => ({
     id: n.id,
@@ -23,8 +49,10 @@ export async function GET() {
     accessKeyMasked: maskKey(n.accessKey),
     hasSecret: Boolean(n.secretKey),
     isActive: Boolean(n.isActive),
+    usedBytes: usage.get(n.id) ?? 0,
   }));
-  return NextResponse.json({ nodes });
+
+  return NextResponse.json({ nodes, totalUsedBytes, unassignedBytes });
 }
 
 function maskKey(key: string) {

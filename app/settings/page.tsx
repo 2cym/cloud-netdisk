@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { motion } from "framer-motion";
@@ -17,6 +17,7 @@ import { BUILT_IN_WALLPAPERS } from "@/lib/wallpaper-constants";
 import { useGlassSurface } from "@/components/GlassWrapper";
 import { MobileNavToggle } from "@/components/MobileNav";
 import { isMainAdmin } from "@/lib/roles";
+import { useAppearance } from "@/lib/appearance";
 import { parsePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
@@ -54,6 +55,8 @@ export default function SettingsPage() {
     (sessionData?.user?.role === "admin" &&
       (myPerms.length === 0 || myPerms.includes("use_custom_wallpaper")));
   const { material, setMaterial } = useMaterial();
+  const { wallpaperOpacity, glassOpacity, setWallpaperOpacity, setGlassOpacity } =
+    useAppearance();
   const {
     mode: wpMode,
     url: wpUrl,
@@ -131,6 +134,14 @@ export default function SettingsPage() {
                   label="跟随系统"
                 />
               </div>
+
+              <OpacityRow
+                label="壁纸遮罩"
+                value={wallpaperOpacity}
+                onChange={setWallpaperOpacity}
+                left={<Sun className="size-3.5 text-ink-300" strokeWidth={1.8} />}
+                right={<Moon className="size-3.5 text-ink-300" strokeWidth={1.8} />}
+              />
             </section>
 
             {/* 壁纸 */}
@@ -276,6 +287,14 @@ export default function SettingsPage() {
                   />
                 ))}
               </div>
+
+              <OpacityRow
+                label="玻璃透明度"
+                value={glassOpacity}
+                onChange={setGlassOpacity}
+                left={<span className="text-[11px] text-ink-400">通透</span>}
+                right={<span className="text-[11px] text-ink-400">厚实</span>}
+              />
             </section>
 
             {/* 预览 */}
@@ -422,5 +441,43 @@ function MaterialCard({
       </div>
       <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
     </motion.button>
+  );
+}
+
+/** 极简透明度滑块：左右各一个小提示（图标或文字），中间是原生 range */
+function OpacityRow({
+  label,
+  value,
+  onChange,
+  left,
+  right,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  left: ReactNode;
+  right: ReactNode;
+}) {
+  return (
+    <div className="mt-3 rounded-xl border border-hairline px-3.5 py-3">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[12px] text-ink-600">{label}</span>
+        <span className="text-[12px] text-ink-400 tabular-nums">{value}%</span>
+      </div>
+      <div className="flex items-center gap-3">
+        {left}
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          aria-label={label}
+          className="flex-1 h-1 cursor-pointer accent-ink-900 dark:accent-ink-100"
+        />
+        {right}
+      </div>
+    </div>
   );
 }

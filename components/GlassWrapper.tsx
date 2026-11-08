@@ -172,6 +172,8 @@ export function GlassProvider({ children }: { children: ReactNode }) {
             height: "100%",
             pointerEvents: "none",
             zIndex: 10,
+            // 玻璃整体不透明度跟随设置页滑块（--glass-opacity 为 0–100）
+            opacity: "calc(var(--glass-opacity, 50) / 100)",
           }}
         />
       )}

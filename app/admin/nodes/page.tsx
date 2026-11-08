@@ -14,7 +14,18 @@ type NodeItem = {
   accessKeyMasked: string;
   hasSecret: boolean;
   isActive: boolean;
+  usedBytes: number;
 };
+
+/** 单节点超过 9GB 视为接近 B2 免费桶 10GB 上限，标红提醒 */
+const NODE_WARN_BYTES = 9 * 1024 * 1024 * 1024;
+
+function formatCapacity(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 MB";
+  const mb = bytes / 1024 / 1024;
+  if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
 
 // B2 默认值：endpoint/region 前端预填展示，bucketName 留空由后端从环境变量补全
 const B2_DEFAULTS = {
@@ -51,6 +62,8 @@ export default function AdminNodesPage() {
     "manage_nodes_write",
   );
   const [rows, setRows] = useState<NodeItem[] | null>(null);
+  const [totalUsedBytes, setTotalUsedBytes] = useState(0);
+  const [unassignedBytes, setUnassignedBytes] = useState(0);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,8 +76,14 @@ export default function AdminNodesPage() {
       setRows([]);
       return;
     }
-    const data = (await res.json()) as { nodes: NodeItem[] };
+    const data = (await res.json()) as {
+      nodes: NodeItem[];
+      totalUsedBytes?: number;
+      unassignedBytes?: number;
+    };
     setRows(data.nodes ?? []);
+    setTotalUsedBytes(data.totalUsedBytes ?? 0);
+    setUnassignedBytes(data.unassignedBytes ?? 0);
   }, []);
 
   useEffect(() => {
@@ -140,6 +159,29 @@ export default function AdminNodesPage() {
       <div className="text-[14px] font-medium text-ink-900 mb-1">存储节点</div>
       <div className="text-[12px] text-ink-400 mb-4">
         新上传会在所有「启用」节点之间随机分流；停用只影响新上传，不影响既有文件的下载。
+      </div>
+
+      {/* 容量总览 */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+        <div className="rounded-2xl bg-white border border-hairline px-4 py-3">
+          <div className="text-[12px] text-ink-400 mb-1">全站已用容量</div>
+          <div className="text-[20px] font-medium text-ink-900 tabular-nums">
+            {formatCapacity(totalUsedBytes)}
+          </div>
+        </div>
+        <div className="rounded-2xl bg-white border border-hairline px-4 py-3">
+          <div className="text-[12px] text-ink-400 mb-1">激活节点</div>
+          <div className="text-[20px] font-medium text-ink-900 tabular-nums">
+            {rows ? rows.filter((n) => n.isActive).length : "—"}
+            <span className="text-[13px] text-ink-400"> / {rows ? rows.length : "—"}</span>
+          </div>
+        </div>
+        <div className="rounded-2xl bg-white border border-hairline px-4 py-3">
+          <div className="text-[12px] text-ink-400 mb-1">默认桶（无节点归属）</div>
+          <div className="text-[20px] font-medium text-ink-900 tabular-nums">
+            {formatCapacity(unassignedBytes)}
+          </div>
+        </div>
       </div>
 
       {message && (
@@ -246,10 +288,11 @@ export default function AdminNodesPage() {
 
       {/* 节点列表 */}
       <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
-        <div className="grid grid-cols-[1fr_1fr_120px_90px_130px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+        <div className="grid grid-cols-[1fr_1fr_110px_90px_80px_130px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>节点</span>
           <span>Endpoint</span>
           <span>Bucket</span>
+          <span>已用容量</span>
           <span>状态</span>
           <span>操作</span>
         </div>
@@ -271,7 +314,7 @@ export default function AdminNodesPage() {
             {rows.map((n) => (
               <div
                 key={n.id}
-                className="grid grid-cols-[1fr_1fr_120px_90px_130px] px-4 h-12 items-center text-[13px]"
+                className="grid grid-cols-[1fr_1fr_110px_90px_80px_130px] px-4 h-12 items-center text-[13px]"
               >
                 <div className="min-w-0">
                   <span className="text-ink-900">{n.name}</span>
@@ -281,6 +324,20 @@ export default function AdminNodesPage() {
                 </div>
                 <span className="truncate text-[12px] text-ink-500">{n.endpoint}</span>
                 <span className="text-[12px] text-ink-400">{n.bucketName}</span>
+                <span
+                  className={
+                    n.usedBytes > NODE_WARN_BYTES
+                      ? "text-[12px] text-red-600 tabular-nums"
+                      : "text-[12px] text-ink-500 tabular-nums"
+                  }
+                  title={
+                    n.usedBytes > NODE_WARN_BYTES
+                      ? "已接近免费桶 10GB 上限，请及时扩容或迁移"
+                      : undefined
+                  }
+                >
+                  {formatCapacity(n.usedBytes)}
+                </span>
                 <span className="text-[12px]">
                   {n.isActive ? (
                     <span className="text-green-600">启用</span>
