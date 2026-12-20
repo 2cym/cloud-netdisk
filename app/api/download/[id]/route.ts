@@ -6,6 +6,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 
 export async function GET(
@@ -32,7 +33,16 @@ export async function GET(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const storage = await getStorageForNode(db, e, row.nodeId);
+  // 下载必须使用文件记录里的 nodeId 定位存储节点；
+  // 节点不存在 / 配置损坏时明确报错，不允许静默回退到其它桶。
+  let storage;
+  try {
+    storage = await getStorageForNode(db, e, row.nodeId);
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
   const obj = await storage.getStream(row.r2Key);
   if (!obj || !obj.body) {
     return NextResponse.json({ error: "object_missing" }, { status: 404 });

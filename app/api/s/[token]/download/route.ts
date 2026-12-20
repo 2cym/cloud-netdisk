@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files, shares } from "@/drizzle/schema";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 import {
   readCookie,
   shareUnlockCookieName,
@@ -62,7 +63,15 @@ export async function GET(
     .run()
     .catch(() => {});
 
-  const storage = await getStorageForNode(db, e, file.nodeId);
+  // 分享下载同样按被分享文件自身的 nodeId 定位节点
+  let storage;
+  try {
+    storage = await getStorageForNode(db, e, file.nodeId);
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
   const obj = await storage.getStream(file.r2Key);
   if (!obj || !obj.body) {
     return NextResponse.json({ error: "object_missing" }, { status: 404 });

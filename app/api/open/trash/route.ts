@@ -214,7 +214,13 @@ export async function POST(req: Request) {
 
     await Promise.allSettled(
       [...byNode.entries()].map(async ([nodeId, ks]) => {
-        const storage = await getStorageForNode(db, e, nodeId);
+        let storage;
+        try {
+          storage = await getStorageForNode(db, e, nodeId);
+        } catch (err) {
+          console.error(`[open/trash] 跳过节点 ${nodeId ?? "(env 兜底)"} 的对象删除`, err);
+          return;
+        }
         await Promise.allSettled(
           ks.map(async (k) => {
             try {

@@ -107,7 +107,8 @@ export async function DELETE() {
       for (const r of byThumb) if (r.k) stillUsed.add(r.k);
     }
 
-    // 按节点分组物理删除：不同节点用各自的 storage 客户端
+    // 按节点分组物理删除：不同节点用各自的 storage 客户端。
+    // 节点缺失时只记录日志并跳过，绝不把对象误删到其它桶里。
     const byNode = new Map<string | null, string[]>();
     for (const [key, nodeId] of objects) {
       if (stillUsed.has(key)) continue;
@@ -118,7 +119,13 @@ export async function DELETE() {
 
     await Promise.allSettled(
       [...byNode.entries()].map(async ([nodeId, ks]) => {
-        const storage = await getStorageForNode(db, e, nodeId);
+        let storage;
+        try {
+          storage = await getStorageForNode(db, e, nodeId);
+        } catch (err) {
+          console.error(`[trash] 跳过节点 ${nodeId ?? "(env 兜底)"} 的对象删除`, err);
+          return;
+        }
         await Promise.allSettled(ks.map((k) => storage.remove(k)));
       }),
     );

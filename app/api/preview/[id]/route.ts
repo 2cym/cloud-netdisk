@@ -7,6 +7,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 /**
  * 在线预览：把客户端的 Range 原样转发给 B2，并把 200/206/416 与
@@ -79,7 +80,15 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   const { e, db, row } = resolved;
 
   const range = req.headers.get("range");
-  const storage = await getStorageForNode(db, e, row.nodeId);
+  // 预览必须命中文件自身的节点；节点缺失时返回明确错误，不回退到默认桶
+  let storage;
+  try {
+    storage = await getStorageForNode(db, e, row.nodeId);
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
 
   let upstream: Response;
   try {

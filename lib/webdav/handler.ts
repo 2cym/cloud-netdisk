@@ -3,7 +3,7 @@ import { files, webdavLocks, type FileRow } from "@/drizzle/schema";
 import { getDb, type Db, type Env } from "@/lib/db";
 import { checkQuota } from "@/lib/quota";
 import { storageKey } from "@/lib/storage";
-import { getActiveNode, getStorageForNode } from "@/lib/storage-nodes";
+import { getStorageForNode, pickStorageForWrite, storageNodeErrorPayload } from "@/lib/storage-nodes";
 import { collectSubtree } from "@/lib/file-tree";
 import { authenticateDav, unauthorized, type DavUser } from "./auth";
 import {
@@ -37,6 +37,19 @@ function methodNotAllowed() {
 
 function conflict() {
   return text(409, "Conflict");
+}
+
+/**
+ * 多节点路由错误 → WebDAV 响应。
+ * 节点缺失时明确回 424/503，而不是把请求悄悄打到环境变量兜底桶上。
+ */
+function storageFault(err: unknown): Response {
+  const payload = storageNodeErrorPayload(err);
+  if (!payload) {
+    console.error("[webdav] 存储异常", err);
+    return text(500, "Internal Server Error");
+  }
+  return text(payload.status, `${payload.error}: ${payload.message}`);
 }
 
 function optionsResponse() {
@@ -189,7 +202,13 @@ async function onGet(
   if (node.isFolder) return methodNotAllowed();
   if (!node.r2Key) return notFound();
 
-  const storage = await getStorageForNode(db, env, node.nodeId);
+  // GET 必须读取文件自身所属节点的对象
+  let storage;
+  try {
+    storage = await getStorageForNode(db, env, node.nodeId);
+  } catch (err) {
+    return storageFault(err);
+  }
   const upstream = await storage.getObject(
     node.r2Key,
     req.headers.get("range"),
@@ -256,10 +275,20 @@ async function onPut(
     if (!quota.ok) return text(507, "Insufficient Storage");
   }
 
-  const active = await getActiveNode(db);
-  // 覆盖写复用原节点，避免旧对象残留在另一个桶里
-  const nodeIdForWrite = existing?.nodeId ?? active?.id ?? null;
-  const storage = await getStorageForNode(db, env, nodeIdForWrite);
+  // 覆盖写沿用文件原本的节点（保持同桶，避免旧对象残留在另一个桶里）；
+  // 新建文件才在启用节点中选择。节点缺失/全部停用时明确报错。
+  let storage;
+  let nodeIdForWrite: string | null;
+  try {
+    const target = await pickStorageForWrite(db, env, {
+      existing: Boolean(existing),
+      existingNodeId: existing?.nodeId ?? null,
+    });
+    storage = target.storage;
+    nodeIdForWrite = target.nodeId;
+  } catch (err) {
+    return storageFault(err);
+  }
 
   const fileId = existing?.id ?? crypto.randomUUID();
   const key = storageKey(user.id, fileId, name);
@@ -498,7 +527,14 @@ async function copyNode(
   if (!src.r2Key) return null;
 
   const key = storageKey(user.id, id, name);
-  const storage = await getStorageForNode(db, env, src.nodeId);
+  // 复制始终发生在源文件所属的节点内部（S3 CopyObject 不能跨桶）
+  let storage;
+  try {
+    storage = await getStorageForNode(db, env, src.nodeId);
+  } catch (err) {
+    console.error("[webdav] COPY 节点解析失败", src.r2Key, err);
+    return null;
+  }
   try {
     // 服务端复制：Worker 不接触文件内容
     await storage.copyObject(src.r2Key, key);

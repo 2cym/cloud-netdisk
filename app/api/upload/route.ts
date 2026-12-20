@@ -5,8 +5,9 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage, storageKey } from "@/lib/storage";
-import { getActiveNode } from "@/lib/storage-nodes";
+import { storageKey } from "@/lib/storage";
+import { pickStorageForWrite } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 import { checkQuota } from "@/lib/quota";
 
 
@@ -77,10 +78,11 @@ export async function PUT(req: Request) {
     const fileId = crypto.randomUUID();
     const key = storageKey(userId, fileId, name);
 
-    // 3. 多节点：选第一个启用的存储节点，用它实例化客户端并记录 nodeId
-    const node = await getActiveNode(db);
-    const storage = node ? createStorage(node) : createStorage(null, e);
-    const nodeId = node?.id ?? null;
+    // 3. 多节点：在启用节点中选择一个，并把它记到文件记录上（nodeId）。
+    //    停用节点不会收到新文件；没有任何启用节点时明确报错，而不是悄悄写进未知桶。
+    const target = await pickStorageForWrite(db, e);
+    const storage = target.storage;
+    const nodeId = target.nodeId;
     // 4. 把 size 作为第四个参数传给 put，满足 B2 的 Content-Length 要求
     await storage.put(key, req.body, mime, size);
 
@@ -110,6 +112,8 @@ export async function PUT(req: Request) {
     return NextResponse.json({ id: fileId, name, size, mime }, { status: 201 });
   } catch (error: any) {
     console.error("Upload Error:", error);
+    const resp = storageErrorResponse(error);
+    if (resp) return resp;
     return NextResponse.json(
       { error: error.message || "internal_server_error" },
       { status: 500 }

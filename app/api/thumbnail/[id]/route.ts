@@ -7,6 +7,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 /** 缩略图上限 512KB：200×200 JPEG 正常不超过 30KB，留足余量但不接受异常大包 */
 const MAX_THUMB_BYTES = 512 * 1024;
@@ -40,7 +41,15 @@ export async function GET(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const storage = await getStorageForNode(db, e, row.nodeId);
+  // 缩略图与主文件同节点，直接用文件记录的 nodeId 定位
+  let storage;
+  try {
+    storage = await getStorageForNode(db, e, row.nodeId);
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
   const upstream = await storage.getObject(row.thumbnailKey);
   if (!upstream.ok || !upstream.body) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -83,8 +92,16 @@ export async function PUT(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  // 与主文件同节点，保证同一桶内可被一次读取命中
-  const storage = await getStorageForNode(db, e, row.nodeId);
+  // 与主文件同节点，保证同一桶内可被一次读取命中；
+  // 节点缺失时明确报错，绝不把缩略图写到别的桶里
+  let storage;
+  try {
+    storage = await getStorageForNode(db, e, row.nodeId);
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
   const key = `thumb_${row.id}.jpg`;
 
   try {

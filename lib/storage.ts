@@ -38,7 +38,9 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
     bucketName = env?.B2_BUCKET_NAME || process.env.B2_BUCKET_NAME || "";
   }
 
-  if (!endpoint || !accessKey) {
+  // endpoint / key / bucket 缺一不可：bucket 为空会拼出 `endpoint/` 这样的错误 URL，
+  // 请求会落到错误的路径上（而不是明确失败），属于最危险的静默错误。
+  if (!endpoint || !accessKey || !secretKey || !bucketName) {
     throw new Error("存储节点配置缺失！");
   }
 
@@ -53,6 +55,9 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
 
   return {
     bucket: bucketName,
+    // 暴露 endpoint / region，便于排查「文件跑到别的桶里」这类多节点问题
+    endpoint,
+    region,
 
     async put(key: string, body: ReadableStream, contentType: string, size?: number) {
       const url = `${bucketUrl}/${key}`;

@@ -7,6 +7,8 @@ import { getDb, type Db, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
+import type { Storage } from "@/lib/storage";
 import { Zip, ZipPassThrough } from "fflate";
 
 /**
@@ -118,6 +120,23 @@ export async function GET(
   const entries = await collectEntries(db, userId, root.id);
   const rootName = root.name;
 
+  // 预解析每个节点对应的存储客户端。
+  // 文件夹里的文件可能分散在多个节点上，任一节点缺失/损坏就整体失败，
+  // 避免打出半截 zip 却只看到一个 200。
+  const storages = new Map<string | null, Storage>();
+  try {
+    for (const entry of entries) {
+      const key = entry.nodeId ?? null;
+      if (!storages.has(key)) {
+        storages.set(key, await getStorageForNode(db, e, entry.nodeId));
+      }
+    }
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
+
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
 
@@ -153,7 +172,7 @@ export async function GET(
         const zEntry = new ZipPassThrough(name);
         zip.add(zEntry);
 
-        const storage = await getStorageForNode(db, e, entry.nodeId);
+        const storage = storages.get(entry.nodeId ?? null)!;
         let upstream: Response | null = null;
         try {
           upstream = await storage.getObject(entry.key);

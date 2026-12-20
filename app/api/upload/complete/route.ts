@@ -5,6 +5,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files, uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 export const runtime = "nodejs";
 
@@ -54,6 +55,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "key_mismatch" }, { status: 403 });
     }
 
+    // 合并分片与落库都必须发生在会话初始化时选定的节点上
     const storage = await getStorageForNode(db, e, sess.nodeId);
     await storage.completeMultipartUpload(body.key, body.uploadId, body.parts);
 
@@ -84,6 +86,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, id: sess.id }, { status: 201 });
   } catch (err: any) {
     console.error("Multipart complete error:", err);
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
     return NextResponse.json(
       { error: err?.message || "complete_failed" },
       { status: 500 },

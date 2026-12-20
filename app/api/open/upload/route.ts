@@ -4,8 +4,9 @@ import { NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { files } from "@/drizzle/schema";
 import { requireApiUser } from "@/lib/authz";
-import { createStorage, storageKey } from "@/lib/storage";
-import { getActiveNode } from "@/lib/storage-nodes";
+import { storageKey } from "@/lib/storage";
+import { pickStorageForWrite } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 import { checkQuota } from "@/lib/quota";
 
 /**
@@ -71,9 +72,10 @@ export async function PUT(req: Request) {
   const fileId = crypto.randomUUID();
   const key = storageKey(userId, fileId, name);
 
-  const node = await getActiveNode(db);
-  const storage = node ? createStorage(node) : createStorage(null, e);
-  const nodeId = node?.id ?? null;
+  // 新文件：只在启用节点中选择，并记录 nodeId
+  const target = await pickStorageForWrite(db, e);
+  const storage = target.storage;
+  const nodeId = target.nodeId;
 
   try {
     await storage.put(key, req.body, mime, size);

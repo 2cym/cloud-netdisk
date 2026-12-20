@@ -3,8 +3,9 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb, type Env } from "@/lib/db";
 import { uploadSessions } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
-import { createStorage, storageKey } from "@/lib/storage";
-import { getActiveNode } from "@/lib/storage-nodes";
+import { storageKey } from "@/lib/storage";
+import { pickStorageForWrite } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 import { checkQuota } from "@/lib/quota";
 
 export const runtime = "nodejs";
@@ -49,10 +50,12 @@ export async function POST(req: Request) {
 
     const fileId = crypto.randomUUID();
     const key = storageKey(userId, fileId, body.filename);
-    // 多节点：选第一个启用的节点实例化客户端，并把 nodeId 记入会话
-    const node = await getActiveNode(db);
-    const storage = node ? createStorage(node) : createStorage(null, e);
-    const nodeId = node?.id ?? null;
+    // 多节点：在启用节点中选择一个创建分片会话，并把 nodeId 记入会话。
+    // 后续 part / complete / abort 全部以会话里的 nodeId 为准，
+    // 保证一个分片上传的生命周期内始终落在同一个节点上。
+    const target = await pickStorageForWrite(db, e);
+    const storage = target.storage;
+    const nodeId = target.nodeId;
     const uploadId = await storage.createMultipartUpload(
       key,
       body.mime || "application/octet-stream",
@@ -71,6 +74,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ uploadId, key, fileId }, { status: 201 });
   } catch (err: any) {
     console.error("Multipart init error:", err);
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
     return NextResponse.json(
       { error: err?.message || "init_failed" },
       { status: 500 },

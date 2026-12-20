@@ -2,26 +2,39 @@ export const runtime = "nodejs";
 
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { type Env } from "@/lib/db";
-import { createStorage } from "@/lib/storage";
+import { getDb, type Env } from "@/lib/db";
+import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 /**
- * 按 key 从 B2 流式读取壁纸图片。
+ * 按 key 从对应存储节点流式读取壁纸图片。
  * 不要求登录（key 含随机 UUID，不可猜测），但校验 key 必须以 wallpapers/ 开头。
  * 浏览器对 CSS background-image 发起的同源 GET 会自动携带 cookie，故即使加 auth 也无妨，
  * 这里选择免 auth 以避免壁纸在页面渲染初期因 session 校验延迟而闪烁。
+ *
+ * node 参数指向写入时的存储节点；缺失时按历史数据走环境变量兜底桶（兼容旧壁纸链接）。
  */
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const key = url.searchParams.get("key");
+    const nodeId = url.searchParams.get("node");
     if (!key || !key.startsWith("wallpapers/")) {
       return NextResponse.json({ error: "invalid_key" }, { status: 400 });
     }
 
     const { env } = await getCloudflareContext({ async: true });
     const e = env as unknown as Env;
-    const storage = createStorage(null, e);
+    const db = getDb(e);
+
+    let storage;
+    try {
+      storage = await getStorageForNode(db, e, nodeId);
+    } catch (err) {
+      const resp = storageErrorResponse(err);
+      if (resp) return resp;
+      throw err;
+    }
 
     const obj = await storage.getStream(key);
     if (!obj || !obj.body) {

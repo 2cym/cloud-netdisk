@@ -94,7 +94,14 @@ export async function runCleanup(env: Env): Promise<CleanupReport> {
 
     await Promise.allSettled(
       [...byNode.entries()].map(async ([nodeId, items]) => {
-        const storage = await getStorageForNode(db, env, nodeId);
+        let storage;
+        try {
+          storage = await getStorageForNode(db, env, nodeId);
+        } catch (err) {
+          // 节点已被删除/损坏：对象留在原桶里（无法定位就绝不误删其它桶），只记录日志
+          console.error(`[cleanup] 跳过节点 ${nodeId ?? "(env 兜底)"} 的对象清理`, err);
+          return;
+        }
         await Promise.allSettled(
           items.map(async (it) => {
             try {

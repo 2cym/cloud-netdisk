@@ -4,14 +4,18 @@ import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb, type Env } from "@/lib/db";
 import { createAuth } from "@/lib/auth";
-import { createStorage } from "@/lib/storage";
+import { pickStorageForWrite } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10MB
 
 /**
- * 上传自定义壁纸到 B2。
+ * 上传自定义壁纸。
  * 存储路径：wallpapers/<userId>/<uuid>，不写入 D1 files 表（壁纸不是用户文件）。
- * 返回 /api/wallpaper/img?key=... 供 CSS background-image 直接引用。
+ * 返回 /api/wallpaper/img?key=...&node=... 供 CSS background-image 直接引用。
+ *
+ * node 参数是必需的：壁纸对象同样落在某个存储节点上，读的时候必须知道是哪个节点，
+ * 否则无法保证从正确的桶里取回。
  */
 export async function POST(req: Request) {
   try {
@@ -38,13 +42,19 @@ export async function POST(req: Request) {
     }
 
     const key = `wallpapers/${userId}/${crypto.randomUUID()}`;
-    const storage = createStorage(null, e);
-    await storage.put(key, file.stream(), file.type, file.size);
+    const db = getDb(e);
+    // 壁纸也走节点体系：写入启用节点，并把节点 id 带回给读取端
+    const target = await pickStorageForWrite(db, e);
+    await target.storage.put(key, file.stream(), file.type, file.size);
 
-    const url = `/api/wallpaper/img?key=${encodeURIComponent(key)}`;
-    return NextResponse.json({ url, key }, { status: 201 });
+    const url =
+      `/api/wallpaper/img?key=${encodeURIComponent(key)}` +
+      (target.nodeId ? `&node=${encodeURIComponent(target.nodeId)}` : "");
+    return NextResponse.json({ url, key, nodeId: target.nodeId }, { status: 201 });
   } catch (err: any) {
     console.error("Wallpaper upload error:", err);
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
     return NextResponse.json(
       { error: err?.message || "upload_failed" },
       { status: 500 },

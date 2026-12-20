@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { files } from "@/drizzle/schema";
 import { requireApiUser } from "@/lib/authz";
 import { getStorageForNode } from "@/lib/storage-nodes";
+import { storageErrorResponse } from "@/lib/storage-error";
 
 /**
  * GET /api/open/download/{id}
@@ -28,7 +29,15 @@ export async function GET(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const storage = await getStorageForNode(db, e, row.nodeId);
+  // 开放 API 同样按文件自身的 nodeId 定位节点，节点异常时返回明确错误码
+  let storage;
+  try {
+    storage = await getStorageForNode(db, e, row.nodeId);
+  } catch (err) {
+    const resp = storageErrorResponse(err);
+    if (resp) return resp;
+    throw err;
+  }
   const upstream = await storage.getObject(row.r2Key, req.headers.get("range"));
 
   if (!upstream.ok && upstream.status !== 206) {
