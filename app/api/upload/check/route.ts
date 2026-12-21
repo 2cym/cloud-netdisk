@@ -5,6 +5,7 @@ import { getDb, type Env } from "@/lib/db";
 import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { checkQuota } from "@/lib/quota";
+import { getNodeById } from "@/lib/storage-nodes";
 
 export const runtime = "nodejs";
 
@@ -85,6 +86,17 @@ export async function POST(req: Request) {
 
     if (!source || !source.r2Key) {
       return NextResponse.json({ exists: false });
+    }
+
+    // 3.1 源文件所属节点必须仍然存在。
+    // 秒传会沿用源对象的 key 与 nodeId；若源文件的节点已不存在（历史脏数据），
+    // 继承出来的 nodeId 就是悬空引用，之后下载必然失败。
+    // 这种情况下放弃秒传，走正常上传流程。
+    if (source.nodeId) {
+      const node = await getNodeById(db, source.nodeId);
+      if (!node) {
+        return NextResponse.json({ exists: false });
+      }
     }
 
     // 3. 秒传同样占用配额：主管理员豁免，普通用户按源文件大小计费

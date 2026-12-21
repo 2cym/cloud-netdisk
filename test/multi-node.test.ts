@@ -583,3 +583,41 @@ test("节点列表接口不回传密钥明文", async () => {
     assert.ok(n.accessKeyMasked.includes("****"), "accessKey 必须脱敏");
   }
 });
+
+test("秒传：源文件节点仍存在时复用其 nodeId；节点已不存在时放弃秒传", async () => {
+  const checkRoute = await import("../app/api/upload/check/route.ts");
+  const hash = "a".repeat(64);
+
+  // 正常秒传：源文件在节点A 上
+  const srcId = await uploadTo(0, "dedupe-src.txt", "dedupe-body");
+  const src = fileRows().find((r) => r.id === srcId)!;
+  sqlite.prepare("UPDATE files SET hash = ? WHERE id = ?").run(hash, srcId);
+
+  const okRes = await checkRoute.POST(
+    new Request("http://localhost/api/upload/check", {
+      method: "POST",
+      body: JSON.stringify({ hash, name: "dedupe-copy.txt", size: 11, parentId: null }),
+      headers: { "content-type": "application/json" },
+    }),
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = (await okRes.json()) as { exists: boolean; id?: string };
+  assert.equal(okBody.exists, true, "源节点有效时应命中秒传");
+
+  const copied = fileRows().find((r) => r.id === okBody.id)!;
+  assert.equal(copied.node_id, src.node_id, "秒传记录必须沿用源文件的 nodeId");
+
+  // 源文件节点已不存在：放弃秒传，避免生成悬空 nodeId
+  sqlite
+    .prepare("UPDATE files SET node_id = 'ghost-node' WHERE id = ?")
+    .run(srcId);
+  const ghostRes = await checkRoute.POST(
+    new Request("http://localhost/api/upload/check", {
+      method: "POST",
+      body: JSON.stringify({ hash, name: "dedupe-ghost.txt", size: 11, parentId: null }),
+      headers: { "content-type": "application/json" },
+    }),
+  );
+  assert.equal(ghostRes.status, 200);
+  assert.equal(((await ghostRes.json()) as { exists: boolean }).exists, false);
+});
