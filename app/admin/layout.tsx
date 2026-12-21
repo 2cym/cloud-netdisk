@@ -110,7 +110,7 @@ export default function AdminLayout({
   return (
     <div className="app-shell min-h-screen">
       <div className="app-sidebar">
-        <aside className="app-surface h-full flex flex-col rounded-2xl border border-hairline">
+        <aside className="glass-surface h-full flex flex-col rounded-2xl border border-hairline">
         <div className="h-16 px-5 flex items-center gap-2 text-[15px] font-medium text-ink-950">
           <ShieldCheck className="size-5 text-ink-700" strokeWidth={1.8} />
           管理后台

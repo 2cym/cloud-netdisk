@@ -79,7 +79,7 @@ export function Sidebar() {
     : [...ITEMS, SETTINGS_ITEM];
 
   return (
-    <aside className="app-surface h-full flex flex-col rounded-2xl border border-hairline">
+    <aside className="glass-surface h-full flex flex-col rounded-2xl border border-hairline">
       <div className="h-16 px-5 flex items-center">
         <div className="text-[15px] font-medium tracking-tight text-ink-950">
           Cloud

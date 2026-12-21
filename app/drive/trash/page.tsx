@@ -59,7 +59,7 @@ export default function TrashPage() {
         <Sidebar />
       </div>
       <div className="app-topbar">
-        <div className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline app-surface">
+        <div className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface">
           <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">回收站</div>
           <div className="flex-1" />

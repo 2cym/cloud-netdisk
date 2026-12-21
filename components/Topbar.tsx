@@ -18,7 +18,7 @@ export function Topbar({
   onSearchChange: (v: string) => void;
 }) {
   return (
-    <header className="app-surface h-16 px-3 sm:px-6 flex items-center gap-2 sm:gap-4 rounded-2xl border border-hairline">
+    <header className="glass-surface h-16 px-3 sm:px-6 flex items-center gap-2 sm:gap-4 rounded-2xl border border-hairline">
       <MobileNavToggle />
 
       <div className="relative flex-1 max-w-[360px]">

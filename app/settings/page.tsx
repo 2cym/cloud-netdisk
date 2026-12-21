@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
-import { Check, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } from "lucide-react";
+import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
+import { useMaterial, type Material } from "@/lib/material";
 import {
   useWallpaper,
   REMOTE_SOURCES,
@@ -17,6 +18,15 @@ import { isMainAdmin } from "@/lib/roles";
 import { useAppearance } from "@/lib/appearance";
 import { parsePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
+
+const MATERIALS: {
+  key: Material;
+  label: string;
+  desc: string;
+}[] = [
+  { key: "flat", label: "极简纯色", desc: "不透明、无模糊，性能最优" },
+  { key: "frosted", label: "毛玻璃", desc: "24px 模糊，iOS 悬浮风格" },
+];
 
 const WALLPAPER_MODES: {
   key: WallpaperMode;
@@ -37,7 +47,9 @@ export default function SettingsPage() {
     isMainAdminMe ||
     (sessionData?.user?.role === "admin" &&
       (myPerms.length === 0 || myPerms.includes("use_custom_wallpaper")));
-  const { wallpaperOpacity, setWallpaperOpacity } = useAppearance();
+  const { material, setMaterial } = useMaterial();
+  const { wallpaperOpacity, glassOpacity, setWallpaperOpacity, setGlassOpacity } =
+    useAppearance();
   const {
     mode: wpMode,
     url: wpUrl,
@@ -67,13 +79,15 @@ export default function SettingsPage() {
 
   if (status === "loading") return null;
 
+  const isDark = mounted && resolvedTheme === "dark";
+
   return (
     <div className="min-h-full">
       <div className="app-sidebar">
         <Sidebar />
       </div>
       <div className="app-topbar">
-        <div className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline app-surface">
+        <div className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface">
           <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">设置</div>
         </div>
@@ -238,6 +252,64 @@ export default function SettingsPage() {
                 </div>
               </div>
             </section>
+
+            {/* 材质 */}
+            <section>
+              <h2 className="text-[14px] font-medium text-ink-900 mb-1">
+                材质风格
+              </h2>
+              <p className="text-[12px] text-ink-400 mb-4">
+                选择全局表面（侧边栏、顶栏、弹窗）的视觉材质。
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {MATERIALS.map((m) => (
+                  <MaterialCard
+                    key={m.key}
+                    material={m.key}
+                    label={m.label}
+                    desc={m.desc}
+                    active={material === m.key}
+                    onClick={() => setMaterial(m.key)}
+                  />
+                ))}
+              </div>
+
+              <OpacityRow
+                label="玻璃透明度"
+                value={glassOpacity}
+                onChange={setGlassOpacity}
+                left={<span className="text-[11px] text-ink-400">通透</span>}
+                right={<span className="text-[11px] text-ink-400">厚实</span>}
+              />
+            </section>
+
+            {/* 预览 */}
+            <section>
+              <h2 className="text-[14px] font-medium text-ink-900 mb-1">预览</h2>
+              <p className="text-[12px] text-ink-400 mb-4">
+                下方面板的样式随当前材质与壁纸实时变化。
+              </p>
+              <div className="glass-surface rounded-2xl border border-hairline p-6">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="size-10 rounded-lg bg-ink-50 grid place-items-center">
+                    <Image className="size-5 text-ink-500" strokeWidth={1.6} />
+                  </div>
+                  <div>
+                    <div className="text-[14px] font-medium text-ink-900">
+                      {isDark ? "暗色模式" : "浅色模式"} ·{" "}
+                      {MATERIALS.find((m) => m.key === material)?.label}
+                      {wpMode !== "none" && " · 有壁纸"}
+                    </div>
+                    <div className="text-[12px] text-ink-400">
+                      本面板实时预览当前材质：毛玻璃为 24px 模糊悬浮
+                    </div>
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-2 rounded-full border border-hairline px-3 py-1 text-[12px] text-ink-600">
+                  胶囊标签 · glass-surface
+                </div>
+              </div>
+            </section>
           </div>
       </main>
     </div>
@@ -259,7 +331,7 @@ function ThemeCard({
     <button
       onClick={onClick}
       className={cn(
-        "app-surface rounded-2xl border p-4 flex flex-col items-center gap-2 transition",
+        "glass-surface rounded-2xl border p-4 flex flex-col items-center gap-2 transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -291,7 +363,7 @@ function WallpaperCard({
     <button
       onClick={onClick}
       className={cn(
-        "app-surface rounded-2xl border p-4 text-left transition",
+        "glass-surface rounded-2xl border p-4 text-left transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -307,6 +379,38 @@ function WallpaperCard({
       </div>
       <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
       {extra}
+    </button>
+  );
+}
+
+function MaterialCard({
+  material: _material,
+  label,
+  desc,
+  active,
+  onClick,
+}: {
+  material: Material;
+  label: string;
+  desc: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "glass-surface rounded-2xl border p-4 text-left transition",
+        active
+          ? "border-ink-400 ring-1 ring-ink-400"
+          : "border-hairline hover:border-ink-300",
+      )}
+    >
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[13px] font-medium text-ink-900">{label}</span>
+        {active && <Check className="size-3.5 text-ink-700" strokeWidth={2} />}
+      </div>
+      <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
     </button>
   );
 }
