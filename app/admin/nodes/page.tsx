@@ -45,6 +45,9 @@ const EMPTY_FORM = {
 
 const ERROR_TEXT: Record<string, string> = {
   node_in_use: "该节点仍有文件或上传会话引用，禁止删除（请先停用并迁移数据）",
+  node_location_locked:
+    "该节点已有文件引用，Endpoint 与 Bucket 不可修改（否则历史文件将指向别的桶）",
+  no_changes: "没有需要保存的改动",
   missing_fields: "请填写 Access Key ID 和 Secret Access Key",
   bucket_required: "请填写 Bucket Name（非 B2 节点没有可回退的默认桶）",
   invalid_endpoint: "Endpoint 格式不正确，需以 http(s):// 开头",
@@ -73,6 +76,16 @@ export default function AdminNodesPage() {
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 编辑节点：Endpoint / Bucket 会被后端保护（有文件引用时禁止修改）
+  const [editing, setEditing] = useState<NodeItem | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    endpoint: "",
+    region: "",
+    bucketName: "",
+    accessKey: "",
+    secretKey: "",
+  });
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/nodes", { cache: "no-store" });
@@ -171,6 +184,54 @@ export default function AdminNodesPage() {
       );
       return;
     }
+    void load();
+  }
+
+  // ---------- 编辑节点 ----------
+
+  function openEdit(n: NodeItem) {
+    setEditing(n);
+    setEditForm({
+      name: n.name,
+      endpoint: n.endpoint,
+      region: n.region,
+      bucketName: n.bucketName,
+      accessKey: "",
+      secretKey: "",
+    });
+    setMessage(null);
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    setBusyId(editing.id);
+    setMessage(null);
+
+    // 密钥留空 = 不修改；endpoint / bucket 仅在真正改动时才提交
+    const payload: Record<string, string> = { name: editForm.name.trim() };
+    if (editForm.region.trim()) payload.region = editForm.region.trim();
+    if (editForm.accessKey.trim()) payload.accessKey = editForm.accessKey.trim();
+    if (editForm.secretKey) payload.secretKey = editForm.secretKey;
+    if (editForm.endpoint.trim() !== editing.endpoint) {
+      payload.endpoint = editForm.endpoint.trim();
+    }
+    if (editForm.bucketName.trim() !== editing.bucketName) {
+      payload.bucketName = editForm.bucketName.trim();
+    }
+
+    const res = await fetch(`/api/admin/nodes/${editing.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "保存失败");
+      return;
+    }
+    setEditing(null);
+    setMessage("节点已更新");
     void load();
   }
 
@@ -329,7 +390,7 @@ export default function AdminNodesPage() {
 
       {/* 节点列表 */}
       <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
-        <div className="grid grid-cols-[1fr_1fr_110px_90px_80px_130px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+        <div className="grid grid-cols-[1fr_1fr_110px_90px_80px_170px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>节点</span>
           <span>Endpoint</span>
           <span>Bucket</span>
@@ -355,7 +416,7 @@ export default function AdminNodesPage() {
             {rows.map((n) => (
               <div
                 key={n.id}
-                className="grid grid-cols-[1fr_1fr_110px_90px_80px_130px] px-4 h-12 items-center text-[13px]"
+                className="grid grid-cols-[1fr_1fr_110px_90px_80px_170px] px-4 h-12 items-center text-[13px]"
               >
                 <div className="min-w-0">
                   <span className="text-ink-900">{n.name}</span>
@@ -390,6 +451,13 @@ export default function AdminNodesPage() {
                   {canWrite ? (
                     <>
                       <button
+                        onClick={() => openEdit(n)}
+                        disabled={busyId === n.id}
+                        className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
+                      >
+                        编辑
+                      </button>
+                      <button
                         onClick={() => toggleActive(n)}
                         disabled={busyId === n.id}
                         className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
@@ -413,6 +481,91 @@ export default function AdminNodesPage() {
           </div>
         )}
       </div>
+
+      {/* 编辑节点弹层 */}
+      {editing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
+          <div className="w-full max-w-[520px] rounded-2xl border border-hairline bg-white p-5">
+            <div className="text-[14px] font-medium text-ink-900 mb-1">
+              编辑节点「{editing.name}」
+            </div>
+            <div className="text-[12px] text-ink-400 mb-4">
+              Endpoint 与 Bucket 决定对象实际存放位置；若该节点已有文件引用，后端会拒绝修改这两项。
+              Access Key / Secret Key 留空表示不修改（用于密钥轮换）。
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="col-span-2 block">
+                <span className="text-[12px] text-ink-500">节点名称</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                  value={editForm.name}
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                />
+              </label>
+              <label className="col-span-2 block">
+                <span className="text-[12px] text-ink-500">Endpoint</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                  value={editForm.endpoint}
+                  onChange={(e) => setEditForm({ ...editForm, endpoint: e.target.value })}
+                />
+              </label>
+              <label className="col-span-1 block">
+                <span className="text-[12px] text-ink-500">Region</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                  value={editForm.region}
+                  onChange={(e) => setEditForm({ ...editForm, region: e.target.value })}
+                />
+              </label>
+              <label className="col-span-1 block">
+                <span className="text-[12px] text-ink-500">Bucket Name</span>
+                <input
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                  value={editForm.bucketName}
+                  onChange={(e) => setEditForm({ ...editForm, bucketName: e.target.value })}
+                />
+              </label>
+              <label className="col-span-1 block">
+                <span className="text-[12px] text-ink-500">Access Key ID</span>
+                <input
+                  placeholder="留空不修改"
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                  value={editForm.accessKey}
+                  onChange={(e) => setEditForm({ ...editForm, accessKey: e.target.value })}
+                />
+              </label>
+              <label className="col-span-1 block">
+                <span className="text-[12px] text-ink-500">Secret Access Key</span>
+                <input
+                  type="password"
+                  placeholder="留空不修改"
+                  className="mt-1 w-full h-8 px-2 rounded-md border border-hairline text-[13px]"
+                  value={editForm.secretKey}
+                  onChange={(e) => setEditForm({ ...editForm, secretKey: e.target.value })}
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                onClick={() => setEditing(null)}
+                className="h-8 px-3 rounded-md border border-hairline text-[13px] text-ink-600 hover:bg-ink-50 transition"
+              >
+                取消
+              </button>
+              <button
+                onClick={saveEdit}
+                disabled={busyId === editing.id}
+                className="h-8 px-4 rounded-md bg-ink-900 text-white text-[13px] hover:bg-ink-800 transition disabled:opacity-40"
+              >
+                {busyId === editing.id ? "保存中…" : "保存"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

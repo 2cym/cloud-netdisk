@@ -59,6 +59,21 @@ export function legacyConfigFromEnv(env: any): LegacyStorageConfig {
 }
 
 /**
+ * 环境变量兜底桶的存储客户端。
+ * 配置不完整时转成 StorageNodeError，让调用方能返回明确的 503 而不是 500。
+ */
+function createLegacyStorage(env: Env): Storage {
+  try {
+    return createStorage(null, env);
+  } catch (err) {
+    throw new StorageNodeError(
+      "storage_not_configured",
+      "环境变量兜底的 B2 配置不完整（endpoint / access key / secret key / bucket）",
+    );
+  }
+}
+
+/**
  * 解析「读取既有文件」用的存储客户端。
  *
  * - nodeId 非空 → 必须命中对应节点；节点不存在 / 配置不完整时抛 StorageNodeError，
@@ -87,7 +102,7 @@ export async function resolveStorageForFile(
   const decision = resolveForRead(id, node ? toNodeLike(node) : null);
 
   if (decision.kind === "legacy") {
-    return { storage: createStorage(null, env), node: null, nodeId: null };
+    return { storage: createLegacyStorage(env), node: null, nodeId: null };
   }
   return {
     storage: createStorage(toNodeLike(decision.node)),
@@ -119,7 +134,7 @@ export async function pickStorageForWrite(
   );
 
   if (decision.kind === "legacy") {
-    return { storage: createStorage(null, env), node: null, nodeId: null };
+    return { storage: createLegacyStorage(env), node: null, nodeId: null };
   }
   const node = nodes.find((n) => n.id === decision.node.id) ?? null;
   return {

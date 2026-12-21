@@ -165,11 +165,11 @@ function uploadRequest(name: string, content: string) {
 
 async function uploadTo(index: number, name: string, content: string) {
   const res = await withRandomIndex(index, () =>
-    uploadRoute.PUT(uploadRequest(name, content), { params: {} } as any),
+    uploadRoute.PUT(uploadRequest(name, content)),
   );
   assert.equal(res.status, 201, `上传失败: ${res.status} ${await res.clone().text()}`);
-  const body = await res.json();
-  return body.id as string;
+  const body = (await res.json()) as { id: string };
+  return body.id;
 }
 
 test("两个启用节点：上传分别落到各自的桶，且互不串桶", async () => {
@@ -243,8 +243,8 @@ test("预览与缩略图使用文件所属节点", async () => {
   const pv = await previewRoute.GET(new Request(`http://localhost/api/preview/${id}`), {
     params: { id },
   });
-  assert.equal(pv.status, 200);
-  assert.equal(await pv.text(), "preview-body");
+  assert.equal(pv!.status, 200);
+  assert.equal(await pv!.text(), "preview-body");
 
   // 缩略图写入：必须与主文件同节点
   const thumbBody = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
@@ -323,11 +323,14 @@ test("Multipart Upload 全流程始终使用初始化时选定的节点", async 
         body: JSON.stringify({ filename: "big.bin", mime: "application/octet-stream", size: 12 }),
         headers: { "content-type": "application/json" },
       }),
-      { params: {} } as any,
     ),
   );
   assert.equal(initRes.status, 201);
-  const initBody = await initRes.json();
+  const initBody = (await initRes.json()) as {
+    uploadId: string;
+    key: string;
+    fileId: string;
+  };
 
   const sess = sqlite
     .prepare("SELECT node_id, key FROM upload_sessions WHERE upload_id = ?")
@@ -344,9 +347,9 @@ test("Multipart Upload 全流程始终使用初始化时选定的节点", async 
         headers: { "content-length": String(partBody.length) },
       },
     ),
-    { params: {} } as any,
   );
   assert.equal(partRes.status, 200);
+  const partInfo = (await partRes.json()) as { etag: string };
 
   const completeRes = await completeRoute.POST(
     new Request("http://localhost/api/upload/complete", {
@@ -354,14 +357,13 @@ test("Multipart Upload 全流程始终使用初始化时选定的节点", async 
       body: JSON.stringify({
         key: initBody.key,
         uploadId: initBody.uploadId,
-        parts: [{ PartNumber: 1, ETag: (await partRes.json()).etag }],
+        parts: [{ PartNumber: 1, ETag: partInfo.etag }],
         filename: "big.bin",
         mime: "application/octet-stream",
         size: partBody.length,
       }),
       headers: { "content-type": "application/json" },
     }),
-    { params: {} } as any,
   );
   assert.equal(completeRes.status, 201);
 
@@ -443,7 +445,7 @@ test("开放 API 上传同样记录 nodeId", async () => {
     }),
   );
   assert.equal(res.status, 201);
-  const body = await res.json();
+  const body = (await res.json()) as { id: string };
   const row = fileRows().find((r) => r.id === body.id)!;
   assert.ok(row.node_id, "开放 API 上传必须记录 nodeId");
 });
@@ -459,7 +461,7 @@ test("nodeId 指向不存在的节点：明确报错，绝不静默回退到环�
     params: { id },
   });
   assert.equal(res.status, 424, "应返回 424 Failed Dependency");
-  const body = await res.json();
+  const body = (await res.json()) as { error: string; nodeId: string };
   assert.equal(body.error, "storage_node_missing");
   assert.equal(body.nodeId, "ghost-node");
   assert.equal(
@@ -472,7 +474,7 @@ test("nodeId 指向不存在的节点：明确报错，绝不静默回退到环�
   const pv = await previewRoute.GET(new Request(`http://localhost/api/preview/${id}`), {
     params: { id },
   });
-  assert.equal(pv.status, 424);
+  assert.equal(pv!.status, 424);
 });
 
 test("全部节点停用：新写入明确失败，既有文件仍可读", async () => {
@@ -491,11 +493,9 @@ test("全部节点停用：新写入明确失败，既有文件仍可读", async
   }
 
   // 新上传被拒绝
-  const uploadRes = await uploadRoute.PUT(uploadRequest("nope.txt", "nope"), {
-    params: {} as any,
-  });
+  const uploadRes = await uploadRoute.PUT(uploadRequest("nope.txt", "nope"));
   assert.equal(uploadRes.status, 503);
-  assert.equal((await uploadRes.json()).error, "storage_no_active_node");
+  assert.equal(((await uploadRes.json()) as { error: string }).error, "storage_no_active_node");
 
   // 既有文件仍能下载（停用只影响新上传）
   const dl = await downloadRoute.GET(new Request(`http://localhost/api/download/${id}`), {
@@ -543,7 +543,7 @@ test("删除仍被文件引用的节点：被拒绝", async () => {
     params: { id: NODE_A },
   });
   assert.equal(res.status, 400);
-  const body = await res.json();
+  const body = (await res.json()) as { error: string; files: number };
   assert.equal(body.error, "node_in_use");
   assert.ok(body.files > 0);
   assert.ok(nodeRows().some((r) => r.id === NODE_A), "节点不应被删除");
@@ -560,7 +560,7 @@ test("修改仍被文件引用的节点的桶：被拒绝（避免历史文件�
     { params: { id: NODE_A } },
   );
   assert.equal(res.status, 409);
-  assert.equal((await res.json()).error, "node_location_locked");
+  assert.equal(((await res.json()) as { error: string }).error, "node_location_locked");
 
   // 改名字 / 改密钥是允许的
   const ok = await nodeRoute.PUT(
@@ -577,7 +577,7 @@ test("修改仍被文件引用的节点的桶：被拒绝（避免历史文件�
 test("节点列表接口不回传密钥明文", async () => {
   const res = await nodesRoute.GET();
   assert.equal(res.status, 200);
-  const body = await res.json();
+  const body = (await res.json()) as { nodes: { secretKey?: string; accessKeyMasked: string }[] };
   for (const n of body.nodes) {
     assert.equal(n.secretKey, undefined, "不得回传 secretKey");
     assert.ok(n.accessKeyMasked.includes("****"), "accessKey 必须脱敏");
