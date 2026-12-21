@@ -4,7 +4,6 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { Link2, Loader2, Check, Copy, Lock, X } from "lucide-react";
 import { useSession } from "next-auth/react";
-import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
 
 export function ShareDialog({
@@ -22,7 +21,6 @@ export function ShareDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const glassRef = useGlassSurface<HTMLDivElement>(16);
 
   async function create() {
     setBusy(true);
@@ -54,13 +52,11 @@ export function ShareDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20">
       <motion.div
-        ref={glassRef}
-        style={{ position: "relative", zIndex: 20 }}
         initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="glass-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
+        className="app-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
       >
         <div className="flex items-center justify-between mb-4">
           <div className="text-[14px] font-medium text-ink-900">分享文件</div>

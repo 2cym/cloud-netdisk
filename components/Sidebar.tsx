@@ -15,7 +15,6 @@ import {
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { useGlassSurface } from "@/components/GlassWrapper";
 import { closeMobileNav } from "@/components/MobileNav";
 import { FolderTree } from "@/components/FolderTree";
 
@@ -47,7 +46,6 @@ export function Sidebar() {
   const pathname = usePathname();
   const [used, setUsed] = useState<number | null>(null);
   const [quota, setQuota] = useState<number | null>(null);
-  const glassRef = useGlassSurface(16);
 
   const loadStats = useCallback(() => {
     if (status !== "authenticated") return;
@@ -81,11 +79,7 @@ export function Sidebar() {
     : [...ITEMS, SETTINGS_ITEM];
 
   return (
-    <aside
-      ref={glassRef}
-      style={{ position: "relative", zIndex: 20 }}
-      className="glass-surface h-full flex flex-col rounded-2xl border border-hairline"
-    >
+    <aside className="app-surface h-full flex flex-col rounded-2xl border border-hairline">
       <div className="h-16 px-5 flex items-center">
         <div className="text-[15px] font-medium tracking-tight text-ink-950">
           Cloud

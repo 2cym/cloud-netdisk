@@ -162,7 +162,7 @@ export function PreviewModal({
 
     return (
       <div
-        className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm grid place-items-center p-3 sm:p-6"
+        className="fixed inset-0 z-[80] bg-black/70 grid place-items-center p-3 sm:p-6"
         onClick={onClose}
         role="dialog"
         aria-modal="true"
@@ -252,7 +252,7 @@ export function PreviewModal({
   // ---------- 媒体 / PDF：全屏沉浸布局 ----------
   return (
     <div
-      className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex flex-col"
+      className="fixed inset-0 z-[80] bg-black/70 flex flex-col"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

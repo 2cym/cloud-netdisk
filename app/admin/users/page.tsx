@@ -316,11 +316,11 @@ export default function AdminUsersPage() {
 
       {/* 调整配额弹窗 */}
       {quotaTarget && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="glass-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
+            className="app-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="text-[14px] font-medium text-ink-900">
@@ -369,11 +369,11 @@ export default function AdminUsersPage() {
 
       {/* 权限设置弹窗（仅主管理员可见入口） */}
       {permTarget && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/20">
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="glass-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
+            className="app-surface w-full max-w-sm rounded-2xl border border-hairline p-5"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="text-[14px] font-medium text-ink-900">

@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
-import { motion } from "framer-motion";
-import { Check, Image, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } from "lucide-react";
+import { Check, Monitor, Moon, Sun, UploadCloud, Loader2, RefreshCw } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
-import { useMaterial, type Material } from "@/lib/material";
 import {
   useWallpaper,
   REMOTE_SOURCES,
@@ -14,26 +12,11 @@ import {
   type WallpaperMode,
 } from "@/lib/wallpaper";
 import { BUILT_IN_WALLPAPERS } from "@/lib/wallpaper-constants";
-import { useGlassSurface } from "@/components/GlassWrapper";
 import { MobileNavToggle } from "@/components/MobileNav";
 import { isMainAdmin } from "@/lib/roles";
 import { useAppearance } from "@/lib/appearance";
 import { parsePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-
-const MATERIALS: {
-  key: Material;
-  label: string;
-  desc: string;
-}[] = [
-  { key: "flat", label: "极简纯色", desc: "不透明、无模糊，性能最优" },
-  { key: "frosted", label: "毛玻璃", desc: "24px 模糊，iOS 悬浮风格" },
-  {
-    key: "liquid",
-    label: "液态玻璃",
-    desc: "WebGL 物理折射：斯涅尔透镜边缘 + 锐利高光 + 模糊透视",
-  },
-];
 
 const WALLPAPER_MODES: {
   key: WallpaperMode;
@@ -54,9 +37,7 @@ export default function SettingsPage() {
     isMainAdminMe ||
     (sessionData?.user?.role === "admin" &&
       (myPerms.length === 0 || myPerms.includes("use_custom_wallpaper")));
-  const { material, setMaterial } = useMaterial();
-  const { wallpaperOpacity, glassOpacity, setWallpaperOpacity, setGlassOpacity } =
-    useAppearance();
+  const { wallpaperOpacity, setWallpaperOpacity } = useAppearance();
   const {
     mode: wpMode,
     url: wpUrl,
@@ -71,8 +52,6 @@ export default function SettingsPage() {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const headerGlassRef = useGlassSurface<HTMLDivElement>(16);
-  const previewGlassRef = useGlassSurface<HTMLDivElement>(16);
 
   useEffect(() => setMounted(true), []);
 
@@ -88,19 +67,13 @@ export default function SettingsPage() {
 
   if (status === "loading") return null;
 
-  const isDark = mounted && resolvedTheme === "dark";
-
   return (
     <div className="min-h-full">
       <div className="app-sidebar">
         <Sidebar />
       </div>
       <div className="app-topbar">
-        <div
-          ref={headerGlassRef}
-          style={{ position: "relative", zIndex: 20 }}
-          className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface"
-        >
+        <div className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline app-surface">
           <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">设置</div>
         </div>
@@ -148,7 +121,7 @@ export default function SettingsPage() {
             <section>
               <h2 className="text-[14px] font-medium text-ink-900 mb-1">壁纸</h2>
               <p className="text-[12px] text-ink-400 mb-4">
-                选择全局背景壁纸。配合液态玻璃材质，壁纸细节会透过玻璃表面产生折射效果。
+                选择全局背景壁纸。
               </p>
               <div className="grid grid-cols-2 gap-3">
                 {WALLPAPER_MODES.filter(
@@ -265,70 +238,6 @@ export default function SettingsPage() {
                 </div>
               </div>
             </section>
-
-            {/* 材质 */}
-            <section>
-              <h2 className="text-[14px] font-medium text-ink-900 mb-1">
-                材质风格
-              </h2>
-              <p className="text-[12px] text-ink-400 mb-4">
-                选择全局表面（侧边栏、顶栏、弹窗）的视觉材质。液态玻璃由 WebGL
-                绘制物理折射，浏览器不支持时自动降级为毛玻璃。
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {MATERIALS.map((m) => (
-                  <MaterialCard
-                    key={m.key}
-                    material={m.key}
-                    label={m.label}
-                    desc={m.desc}
-                    active={material === m.key}
-                    onClick={() => setMaterial(m.key)}
-                  />
-                ))}
-              </div>
-
-              <OpacityRow
-                label="玻璃透明度"
-                value={glassOpacity}
-                onChange={setGlassOpacity}
-                left={<span className="text-[11px] text-ink-400">通透</span>}
-                right={<span className="text-[11px] text-ink-400">厚实</span>}
-              />
-            </section>
-
-            {/* 预览 */}
-            <section>
-              <h2 className="text-[14px] font-medium text-ink-900 mb-1">预览</h2>
-              <p className="text-[12px] text-ink-400 mb-4">
-                下方面板的样式随当前材质与壁纸实时变化。
-              </p>
-              <div
-                ref={previewGlassRef}
-                style={{ position: "relative", zIndex: 20 }}
-                className="glass-surface rounded-2xl border border-hairline p-6"
-              >
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="size-10 rounded-lg bg-ink-50 grid place-items-center">
-                    <Image className="size-5 text-ink-500" strokeWidth={1.6} />
-                  </div>
-                  <div>
-                    <div className="text-[14px] font-medium text-ink-900">
-                      {isDark ? "暗色模式" : "浅色模式"} ·{" "}
-                      {MATERIALS.find((m) => m.key === material)?.label}
-                      {wpMode !== "none" && " · 有壁纸"}
-                    </div>
-                    <div className="text-[12px] text-ink-400">
-                      本面板实时预览当前材质：毛玻璃为 24px 模糊悬浮，液态玻璃为
-                      WebGL 边缘折射（不支持时降级为毛玻璃）
-                    </div>
-                  </div>
-                </div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-hairline px-3 py-1 text-[12px] text-ink-600">
-                  胶囊标签 · glass-surface
-                </div>
-              </div>
-            </section>
           </div>
       </main>
     </div>
@@ -346,14 +255,11 @@ function ThemeCard({
   icon: typeof Sun;
   label: string;
 }) {
-  const ref = useGlassSurface<HTMLButtonElement>(16);
   return (
     <button
-      ref={ref}
-      style={{ position: "relative", zIndex: 20 }}
       onClick={onClick}
       className={cn(
-        "glass-surface rounded-2xl border p-4 flex flex-col items-center gap-2 transition",
+        "app-surface rounded-2xl border p-4 flex flex-col items-center gap-2 transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -381,14 +287,11 @@ function WallpaperCard({
   extra?: React.ReactNode;
   onClick: () => void;
 }) {
-  const ref = useGlassSurface<HTMLButtonElement>(16);
   return (
     <button
-      ref={ref}
-      style={{ position: "relative", zIndex: 20 }}
       onClick={onClick}
       className={cn(
-        "glass-surface rounded-2xl border p-4 text-left transition",
+        "app-surface rounded-2xl border p-4 text-left transition",
         active
           ? "border-ink-400 ring-1 ring-ink-400"
           : "border-hairline hover:border-ink-300",
@@ -405,42 +308,6 @@ function WallpaperCard({
       <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
       {extra}
     </button>
-  );
-}
-
-function MaterialCard({
-  material: _material,
-  label,
-  desc,
-  active,
-  onClick,
-}: {
-  material: Material;
-  label: string;
-  desc: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  const ref = useGlassSurface<HTMLButtonElement>(16);
-  return (
-    <motion.button
-      ref={ref}
-      style={{ position: "relative", zIndex: 20 }}
-      whileTap={{ scale: 0.98 }}
-      onClick={onClick}
-      className={cn(
-        "glass-surface rounded-2xl border p-4 text-left transition",
-        active
-          ? "border-ink-400 ring-1 ring-ink-400"
-          : "border-hairline hover:border-ink-300",
-      )}
-    >
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-[13px] font-medium text-ink-900">{label}</span>
-        {active && <Check className="size-3.5 text-ink-700" strokeWidth={2} />}
-      </div>
-      <p className="text-[11px] text-ink-400 leading-relaxed">{desc}</p>
-    </motion.button>
   );
 }
 

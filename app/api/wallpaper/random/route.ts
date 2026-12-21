@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
  * 极简随机壁纸源：精选 Unsplash 高清摄影（images.unsplash.com 直连 CDN，
  * 免鉴权、允许外链，URL 带 auto=format 压缩参数）。
  * 直接返回最终图片地址，无需跟随重定向，零回源延迟、永不超时。
- * 风格统一为：极简 / 暗色 / 自然纹理，契合毛玻璃 UI。
+ * 风格统一为：极简 / 暗色 / 自然纹理。
  */
 const CURATED = [
   // 雾中山脊（极简灰调）

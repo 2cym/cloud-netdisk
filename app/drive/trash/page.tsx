@@ -7,7 +7,6 @@ import { RotateCcw, Trash2, FileText, FolderClosed, Trash } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { MobileNavToggle } from "@/components/MobileNav";
 import { SkeletonRow } from "@/components/ui/Skeleton";
-import { useGlassSurface } from "@/components/GlassWrapper";
 import { formatBytes, formatDate } from "@/lib/utils";
 
 type TrashFile = {
@@ -23,7 +22,6 @@ type TrashFile = {
 export default function TrashPage() {
   const { status } = useSession();
   const [rows, setRows] = useState<TrashFile[] | null>(null);
-  const glassRef = useGlassSurface<HTMLDivElement>(16);
 
   const load = useCallback(async () => {
     setRows(null);
@@ -61,11 +59,7 @@ export default function TrashPage() {
         <Sidebar />
       </div>
       <div className="app-topbar">
-        <div
-          ref={glassRef}
-          style={{ position: "relative", zIndex: 20 }}
-          className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline glass-surface"
-        >
+        <div className="h-16 px-3 sm:px-6 flex items-center gap-3 rounded-2xl border border-hairline app-surface">
           <MobileNavToggle />
           <div className="text-[14px] font-medium text-ink-900">回收站</div>
           <div className="flex-1" />

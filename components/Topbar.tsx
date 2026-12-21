@@ -2,7 +2,6 @@
 
 import { motion } from "framer-motion";
 import { FolderPlus, Search } from "lucide-react";
-import { useGlassSurface } from "@/components/GlassWrapper";
 import { MobileNavToggle } from "@/components/MobileNav";
 
 export function Topbar({
@@ -18,13 +17,8 @@ export function Topbar({
   search: string;
   onSearchChange: (v: string) => void;
 }) {
-  const glassRef = useGlassSurface(16);
   return (
-    <header
-      ref={glassRef}
-      style={{ position: "relative", zIndex: 20 }}
-      className="glass-surface h-16 px-3 sm:px-6 flex items-center gap-2 sm:gap-4 rounded-2xl border border-hairline"
-    >
+    <header className="app-surface h-16 px-3 sm:px-6 flex items-center gap-2 sm:gap-4 rounded-2xl border border-hairline">
       <MobileNavToggle />
 
       <div className="relative flex-1 max-w-[360px]">

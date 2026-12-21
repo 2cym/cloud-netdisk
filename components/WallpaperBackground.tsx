@@ -10,7 +10,7 @@ import { useWallpaper } from "@/lib/wallpaper";
  * 绝不拉伸变形；超出部分裁剪。
  *
  * 遮罩层：浅色模式盖白灰（压暗花哨壁纸、保住深色文字的对比度），
- * 暗色模式盖深黑（保证浅色文字与毛玻璃卡片可读）。
+ * 暗色模式盖深黑（保证浅色文字与面板卡片可读）。
  * 不透明度由设置页滑块控制，写入 --wp-opacity（0–1），见 app/globals.css 的 .wp-mask。
  */
 export function WallpaperBackground() {

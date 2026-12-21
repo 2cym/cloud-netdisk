@@ -14,7 +14,6 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useGlassSurface } from "@/components/GlassWrapper";
 import { isMainAdmin } from "@/lib/roles";
 import { hasPermission, type Permission } from "@/lib/permissions";
 import { MobileNavToggle, closeMobileNav } from "@/components/MobileNav";
@@ -36,7 +35,6 @@ export default function AdminLayout({
   const router = useRouter();
   const pathname = usePathname();
   const role = data?.user?.role;
-  const glassRef = useGlassSurface(16);
 
   // 细粒度权限：主管理员全通；permission=null 的菜单（全站分享）仅主管理员可见；
   // hasPermission 内含 write→read 隐含与旧版空数组兼容
@@ -112,11 +110,7 @@ export default function AdminLayout({
   return (
     <div className="app-shell min-h-screen">
       <div className="app-sidebar">
-        <aside
-          ref={glassRef}
-          style={{ position: "relative", zIndex: 20 }}
-          className="glass-surface h-full flex flex-col rounded-2xl border border-hairline"
-        >
+        <aside className="app-surface h-full flex flex-col rounded-2xl border border-hairline">
         <div className="h-16 px-5 flex items-center gap-2 text-[15px] font-medium text-ink-950">
           <ShieldCheck className="size-5 text-ink-700" strokeWidth={1.8} />
           管理后台
