@@ -3,6 +3,7 @@ import { files, webdavLocks, type FileRow } from "@/drizzle/schema";
 import { getDb, type Db, type Env } from "@/lib/db";
 import { checkQuota } from "@/lib/quota";
 import { storageKey } from "@/lib/storage";
+import { parseRangeHeader } from "@/lib/download-response";
 import { getStorageForNode, pickStorageForWrite, storageNodeErrorPayload } from "@/lib/storage-nodes";
 import { collectSubtree } from "@/lib/file-tree";
 import { authenticateDav, unauthorized, type DavUser } from "./auth";
@@ -209,9 +210,12 @@ async function onGet(
   } catch (err) {
     return storageFault(err);
   }
+  // Range 先归一化再转发：多段 / 非法 Range 一律退回整段下载，
+  // 避免上游返回 multipart/byteranges 或直接报错（→ 502）。
+  // 与三处下载入口保持同一口径。
   const upstream = await storage.getObject(
     node.r2Key,
-    req.headers.get("range"),
+    parseRangeHeader(req.headers.get("range")),
   );
 
   if (!upstream.ok && upstream.status !== 206) {

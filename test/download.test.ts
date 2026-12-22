@@ -50,6 +50,7 @@ mock.module("@/lib/auth", {
 
 const downloadRoute = await import("../app/api/download/[id]/route.ts");
 const shareDownloadRoute = await import("../app/api/s/[token]/download/route.ts");
+const previewRoute = await import("../app/api/preview/[id]/route.ts");
 const { hashPassword } = await import("../lib/crypto.ts");
 
 let sqlite: DatabaseSync;
@@ -587,6 +588,66 @@ test("总长度未知时不切片：宁可整段返回，也不给出错误的�
   assert.equal(res.status, 200, "长度未知时不应给出 206");
   assert.equal(res.headers.get("content-range"), null, "不应给出无依据的 Content-Range");
   assert.equal(await res.text(), CONTENT, "应当整段返回完整内容");
+});
+
+test("预签名 URL 的 query 里不得出现裸 '+'（SigV4 要求空格编码为 %20）", async () => {
+  // URLSearchParams 用表单编码，空格会变成 "+"；
+  // 而 SigV4 的 canonical query 按 RFC3986 计算（空格是 %20）。
+  // 服务端若按 RFC3986 解码（"+" 是字面加号），就会算出不同的
+  // canonical query → 403 SignatureDoesNotMatch → 直传全挂。
+  const { id } = seedFile("space name.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+  assert.equal(res.status, 302);
+
+  const location = res.headers.get("location")!;
+  const query = location.slice(location.indexOf("?") + 1);
+  assert.ok(
+    !query.includes("+"),
+    `签名 URL 的 query 不得含裸 '+'，实际: ${query.slice(0, 200)}`,
+  );
+  // 空格必须以 %20 出现
+  assert.ok(
+    query.includes("%20"),
+    `空格必须编码为 %20，实际: ${query.slice(0, 200)}`,
+  );
+});
+
+test("预览：单段 Range 返回 206，多段 / 非法 Range 退回整段下载", async () => {
+  const { id } = seedFile("preview.txt", CONTENT);
+
+  const single = (await previewRoute.GET(
+    new Request(`http://localhost/api/preview/${id}`, {
+      headers: { range: "bytes=0-9" },
+    }),
+    { params: { id } },
+  ))!;
+  assert.equal(single.status, 206, "单段 Range 应返回 206");
+  assert.equal(await single.text(), CONTENT.slice(0, 10));
+
+  // 多段 Range：上游会返回 multipart/byteranges，而预览会用 DB 里的 mime
+  // 覆盖 Content-Type，客户端拿到的是类型错误的多段响应 → 必须退回整段
+  const multi = (await previewRoute.GET(
+    new Request(`http://localhost/api/preview/${id}`, {
+      headers: { range: "bytes=0-9,20-29" },
+    }),
+    { params: { id } },
+  ))!;
+  assert.equal(multi.status, 200, "多段 Range 应退回整段下载");
+  assert.equal(await multi.text(), CONTENT);
+
+  // 非法 Range：以前被上游忽略（降级成整段），现在必须同样降级而不是 502
+  const bad = (await previewRoute.GET(
+    new Request(`http://localhost/api/preview/${id}`, {
+      headers: { range: "bytes=abc" },
+    }),
+    { params: { id } },
+  ))!;
+  assert.equal(bad.status, 200, "非法 Range 应退回整段下载，而不是 502");
+  assert.equal(await bad.text(), CONTENT);
 });
 
 test("越界的分享下载请求不计入下载次数", async () => {

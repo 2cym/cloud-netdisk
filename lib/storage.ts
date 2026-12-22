@@ -213,7 +213,14 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
           aws: { signQuery: true, service: "s3" },
         },
       );
-      return signed.url;
+      // URLSearchParams 用的是表单编码：空格会变成 "+"。
+      // 但 SigV4 的 canonical query 按 RFC3986 计算（空格是 %20），
+      // 服务端若按 RFC3986 解码（"+" 是字面加号）就会算出不同的
+      // canonical query，导致 403 SignatureDoesNotMatch。
+      // 签名覆盖的是**解码后**的值，所以把最终 URL 里的 "+" 换回 "%20"，
+      // 两种解码语义下都成立。
+      // （值里的字面加号本来就编码成 %2B，不会被误改。）
+      return signed.url.replace(/\+/g, "%20");
     },
 
     async remove(key: string) {

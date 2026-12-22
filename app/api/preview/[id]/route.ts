@@ -8,6 +8,7 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
+import { parseRangeHeader } from "@/lib/download-response";
 
 /**
  * 在线预览：把客户端的 Range 原样转发给 B2，并把 200/206/416 与
@@ -79,7 +80,12 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   if ("error" in resolved) return resolved.error;
   const { e, db, row } = resolved;
 
-  const range = req.headers.get("range");
+  // Range 必须先归一化再转发：
+  // 多段 Range 会让上游返回 multipart/byteranges（本路由会用 DB 里的 mime
+  // 覆盖 Content-Type，客户端拿到的是类型错误的多段响应），
+  // 非法 Range 会让上游直接报错（→ 502）而不是像以前那样降级成整段下载。
+  // 归一化后两者都退回整段下载，与三处下载入口口径一致。
+  const range = parseRangeHeader(req.headers.get("range"));
   // 预览必须命中文件自身的节点；节点缺失时返回明确错误，不回退到默认桶
   let storage;
   try {

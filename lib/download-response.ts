@@ -73,6 +73,8 @@ export function parseRangeSpec(
   totalSize: number,
 ): RangeSpec | null {
   if (!range) return null;
+  // 总长度未知时无法可靠计算区间（凭空造一个区间会让客户端拼出损坏的文件）
+  if (!Number.isFinite(totalSize) || totalSize <= 0) return null;
   const m = SINGLE_RANGE.exec(range.trim());
   if (!m) return null;
   const startRaw = m[1] ?? "";
@@ -82,14 +84,14 @@ export function parseRangeSpec(
   // 后缀区间 bytes=-N：文件的最后 N 字节
   if (startRaw === "") {
     const n = Number(endRaw);
-    if (!Number.isFinite(n) || n <= 0 || totalSize <= 0) return null;
+    if (!Number.isFinite(n) || n <= 0) return null;
     return { start: Math.max(0, totalSize - n), end: totalSize - 1 };
   }
 
   const start = Number(startRaw);
   if (!Number.isFinite(start)) return null;
-  const last = totalSize > 0 ? totalSize - 1 : start;
-  if (totalSize > 0 && start > last) return null;
+  const last = totalSize - 1;
+  if (start > last) return null;
   const end = endRaw === "" ? last : Math.min(Number(endRaw), last);
   if (!Number.isFinite(end) || end < start) return null;
   return { start, end };
@@ -99,13 +101,18 @@ export function parseRangeSpec(
  * 判断这次请求是否算「一次新下载的开始」。
  *
  * 口径：没有 Range，或者请求区间的**起点为 0**（大小写不敏感的写法也算）。
- * 续传段（起点 > 0）与后缀区间（bytes=-N）都不再计数，
+ * 续传段（起点 > 0）与后缀区间（`bytes=-N`）都不再计数，
  * 避免断点续传把下载次数虚增。
  */
 export function isFirstRangeSegment(range: string | null | undefined): boolean {
   if (!range) return true;
-  const spec = parseRangeSpec(range, Number.MAX_SAFE_INTEGER);
-  return spec ? spec.start === 0 : false;
+  const m = SINGLE_RANGE.exec(range.trim());
+  if (!m) return false;
+  // 后缀区间（bytes=-N）不是「从头开始」
+  if (m[1] === "") return false;
+  const start = Number(m[1]);
+  if (!Number.isFinite(start)) return false;
+  return start === 0;
 }
 
 /** 三处下载共用的响应头策略 */
@@ -213,7 +220,16 @@ export async function buildRangeResponseFromFullBody(
         }
         const { done, value } = await reader.read();
         if (done) {
-          controller.close();
+          if (sent < length) {
+            // 上游 body 提前结束：实际字节数少于 Content-Length 声称的字节数。
+            // 此时正常 close() 会让客户端按 Content-Length 一直等，
+            // 最后以 "terminated" 报错结束（下载失败）；
+            // 而不校验 Content-Length 的客户端可能把半截分段写进文件。
+            // 明确报错中断，比静默给出半截数据安全。
+            controller.error(new Error("上游响应提前结束，分段不完整"));
+          } else {
+            controller.close();
+          }
           return;
         }
         if (skipped < start) {
