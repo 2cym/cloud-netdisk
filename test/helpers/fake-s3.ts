@@ -19,7 +19,21 @@ export type FakeS3 = {
   url: string;
   objects: Map<string, StoredObject>;
   /** 记录所有收到的请求，便于断言"请求打到了哪个节点" */
-  requests: { method: string; key: string; bucket: string }[];
+  requests: {
+    method: string;
+    key: string;
+    bucket: string;
+    /** 客户端请求里带了 Range 头 */
+    rangeRequested: boolean;
+    /** Range 是否被采纳（真实 B2：Range 必须参与签名才会被采纳） */
+    rangeHonored: boolean;
+  }[];
+  /**
+   * 强制忽略 Range（即使已签名）。
+   * 用于复刻「B2 忽略 Range → 返回 200 全量」的场景，
+   * 验证服务端自己裁剪分段的兜底逻辑。
+   */
+  ignoreRange: boolean;
   close: () => Promise<void>;
 };
 
@@ -40,6 +54,7 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
   const objects = new Map<string, StoredObject>();
   const requests: FakeS3["requests"] = [];
   const uploads = new Map<string, { bucket: string; key: string; parts: Map<number, Buffer> }>();
+  const flags = { ignoreRange: false };
   let uploadSeq = 0;
 
   const server = http.createServer(async (req, res) => {
@@ -47,7 +62,27 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
     const segments = url.pathname.split("/").filter(Boolean);
     const bucket = decodeURIComponent(segments[0] ?? "");
     const key = segments.slice(1).map(decodeURIComponent).join("/");
-    requests.push({ method: req.method ?? "GET", key, bucket });
+
+    // 复刻真实 B2 的关键行为：**Range 必须参与签名才会被采纳**。
+    // 实测（真实 B2）：预签名 URL 的 SignedHeaders 只有 host，
+    // 此时即使带上 Range 头，B2 也返回 200 + 全量内容，
+    // 分段下载会退化成「重复下载整文件 N 次」。
+    // 这里按同一规则判定，让测试能在 B2 行为变化时立刻报警，
+    // 而不是被一个「什么都返回 206」的假服务掩盖。
+    const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const signedMatch = /SignedHeaders=([^,]+)/.exec(authHeader);
+    const signedHeaders = signedMatch ? signedMatch[1].split(";").map((h) => h.trim()) : [];
+    const rangeRequested = typeof req.headers.range === "string" ? req.headers.range : "";
+    const rangeHonored =
+      Boolean(rangeRequested) && signedHeaders.includes("range") && !flags.ignoreRange;
+
+    requests.push({
+      method: req.method ?? "GET",
+      key,
+      bucket,
+      rangeRequested: Boolean(rangeRequested),
+      rangeHonored,
+    });
 
     const send = (status: number, body?: string | Buffer, headers: Record<string, string> = {}) => {
       res.writeHead(status, headers);
@@ -149,7 +184,7 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
         send(404, "NoSuchKey");
         return;
       }
-      const range = req.headers.range;
+      const range = rangeHonored ? rangeRequested : "";
       const headers: Record<string, string> = {
         "Content-Type": obj.contentType,
         "Accept-Ranges": "bytes",
@@ -190,6 +225,12 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
     url: `http://127.0.0.1:${port}`,
     objects,
     requests,
+    get ignoreRange() {
+      return flags.ignoreRange;
+    },
+    set ignoreRange(v: boolean) {
+      flags.ignoreRange = v;
+    },
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),

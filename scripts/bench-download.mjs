@@ -26,7 +26,7 @@
  *   $env:BENCH_REPEATS=10; node scripts/bench-download.mjs
  */
 import { AwsClient } from "aws4fetch";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 // ---- 从 .env 读取凭据（仅本机内存使用，不落盘、不打印） ----
@@ -142,6 +142,7 @@ async function benchRanged(key, mode, parts) {
   const t0 = performance.now();
   const hash = createHash("sha256");
   let got = 0;
+  const statuses = [];
   await Promise.all(
     ranges.map(async ([start, end]) => {
       // 中转路径：Worker 用签名请求 B2 的指定分段（Range 头不参与签名）
@@ -156,11 +157,15 @@ async function benchRanged(key, mode, parts) {
         );
         res = await fetch(s.url, { headers: { Range: `bytes=${start}-${end}` } });
       } else {
+        // 中转路径：与生产代码一致——Range 必须参与签名，
+        // 否则 B2 会忽略 Range 并返回 200 全量（实测）。
         res = await aws.fetch(`${ENDPOINT}/${BUCKET}/${key}`, {
           method: "GET",
           headers: { Range: `bytes=${start}-${end}` },
+          aws: { allHeaders: true },
         });
       }
+      statuses.push(res.status);
       if (res.status !== 206 && res.status !== 200) {
         throw new Error(`range ${res.status}`);
       }
@@ -170,7 +175,14 @@ async function benchRanged(key, mode, parts) {
     }),
   );
   const total = performance.now() - t0;
-  return { bytes: got, expected: totalSize, elapsed: total, digest: hash.digest("hex"), ranges: ranges.length };
+  return {
+    bytes: got,
+    expected: totalSize,
+    elapsed: total,
+    digest: hash.digest("hex"),
+    ranges: ranges.length,
+    statuses: statuses.slice().sort(),
+  };
 }
 
 /** 断点续传：先取前 k 字节丢弃，再从 k 继续取完，校验最终内容 */
@@ -191,7 +203,13 @@ async function benchResume(key, mode, cutBytes) {
   got += r2.bytes;
 
   const elapsed = performance.now() - t0;
-  return { bytes: got, expected: totalSize, elapsed, digest: hash.digest("hex") };
+  return {
+    bytes: got,
+    expected: totalSize,
+    elapsed,
+    digest: hash.digest("hex"),
+    statuses: [r1.status, r2.status],
+  };
 }
 
 async function fetchWithRange(key, mode, range) {
@@ -205,9 +223,11 @@ async function fetchWithRange(key, mode, range) {
     );
     res = await fetch(s.url, { headers: { Range: range } });
   } else {
+    // 中转路径：Range 参与签名（与生产代码一致）
     res = await aws.fetch(`${ENDPOINT}/${BUCKET}/${key}`, {
       method: "GET",
       headers: { Range: range },
+      aws: { allHeaders: true },
     });
   }
   const buf = Buffer.from(await res.arrayBuffer());
@@ -234,6 +254,8 @@ function summarize(label, samples) {
 }
 
 const results = [];
+/** 每次测量的原始样本（要求：记录原始结果，不只挑最快的一次） */
+const raw = [];
 
 for (const t of TARGETS) {
   for (const mode of ["proxy", "direct"]) {
@@ -245,6 +267,7 @@ for (const t of TARGETS) {
         samples.push({ error: String(e.message ?? e) });
       }
     }
+    samples.forEach((s, i) => raw.push({ group: "full", label: t.label, mode, run: i, ...s }));
     const s = summarize(`${t.label} [${mode}]`, samples);
     results.push(s);
     console.log(
@@ -270,9 +293,11 @@ for (const t of TARGETS.filter((x) => x.label.includes("中等") || x.label.incl
     const avg = speeds.length ? (speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(2) : "n/a";
     const min = speeds.length ? Math.min(...speeds).toFixed(2) : "n/a";
     const digests = new Set(ok.map((s) => s.digest)).size;
+    const ratio = ok[0]?.expected ? (ok[0].bytes / ok[0].expected).toFixed(2) : "n/a";
     console.log(
-      `  ${t.label} [${mode}/4段] fail=${samples.length - ok.length} avg=${avg}MB/s min=${min}MB/s bytes=${ok[0]?.bytes ?? 0} digests=${digests}`,
+      `  ${t.label} [${mode}/4段] fail=${samples.length - ok.length} avg=${avg}MB/s min=${min}MB/s bytes=${ok[0]?.bytes ?? 0}/expected=${ok[0]?.expected ?? 0} ratio=${ratio} statuses=${(ok[0]?.statuses ?? []).join(",")} digests=${digests}`,
     );
+    samples.forEach((s, i) => raw.push({ group: "ranged", label: t.label, mode, run: i, ...s }));
     results.push({
       label: `${t.label} [${mode}/4段]`,
       runs: samples.length,
@@ -282,6 +307,9 @@ for (const t of TARGETS.filter((x) => x.label.includes("中等") || x.label.incl
       avgTTFB: "-",
       avgTotal: ok.length ? (ok.reduce((a, b) => a + b.elapsed, 0) / ok.length).toFixed(1) : "-",
       bytes: ok[0]?.bytes ?? 0,
+      expected: ok[0]?.expected ?? 0,
+      ratio,
+      statuses: ok[0]?.statuses ?? [],
       digests,
     });
   }
@@ -302,9 +330,11 @@ for (const t of TARGETS.filter((x) => x.label.includes("大文件") || x.label.i
     const ok = samples.filter((s) => !s.error);
     const speeds = ok.map((s) => (s.bytes / 1024 / 1024) / (s.elapsed / 1000));
     const avg = speeds.length ? (speeds.reduce((a, b) => a + b, 0) / speeds.length).toFixed(2) : "n/a";
+    const ratio = ok[0]?.expected ? (ok[0].bytes / ok[0].expected).toFixed(2) : "n/a";
     console.log(
-      `  ${t.label} [${mode}/续传] fail=${samples.length - ok.length} avg=${avg}MB/s bytes=${ok[0]?.bytes ?? 0}`,
+      `  ${t.label} [${mode}/续传] fail=${samples.length - ok.length} avg=${avg}MB/s bytes=${ok[0]?.bytes ?? 0}/expected=${ok[0]?.expected ?? 0} ratio=${ratio} statuses=${(ok[0]?.statuses ?? []).join(",")} digests=${new Set(ok.map((s) => s.digest)).size}`,
     );
+    samples.forEach((s, i) => raw.push({ group: "resume", label: t.label, mode, run: i, ...s }));
     results.push({
       label: `${t.label} [${mode}/续传]`,
       runs: samples.length,
@@ -314,6 +344,8 @@ for (const t of TARGETS.filter((x) => x.label.includes("大文件") || x.label.i
       avgTTFB: "-",
       avgTotal: ok.length ? (ok.reduce((a, b) => a + b.elapsed, 0) / ok.length).toFixed(1) : "-",
       bytes: ok[0]?.bytes ?? 0,
+      expected: ok[0]?.expected ?? 0,
+      ratio,
       digests: new Set(ok.map((s) => s.digest)).size,
     });
   }
@@ -321,4 +353,26 @@ for (const t of TARGETS.filter((x) => x.label.includes("大文件") || x.label.i
 
 console.log("\n== 汇总 ==");
 console.log(JSON.stringify(results, null, 2));
+
+// 原始样本落盘（含每次的字节数/耗时/摘要/状态码，便于复核与复算）
+const outPath = process.env.BENCH_OUT || ".audit/bench-raw.json";
+try {
+  writeFileSync(
+    outPath,
+    JSON.stringify(
+      {
+        startedAt: new Date().toISOString(),
+        repeats: REPEATS,
+        summary: results,
+        raw,
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+  console.log(`\n原始样本已写入 ${outPath}（${raw.length} 条）`);
+} catch (e) {
+  console.log(`\n原始样本写入失败：${String(e.message ?? e)}`);
+}
 console.log("BENCH_DONE");

@@ -198,6 +198,34 @@ test("两个启用节点：上传分别落到各自的桶，且互不串桶", as
   assert.ok(!objectKeys(legacy).length, "有节点时不应写入环境变量兜底桶");
 });
 
+test("直传路径同样按 nodeId 定位节点：302 的签名 URL 指向文件所属节点", async () => {
+  // 不带 Range 时走直传（302 + 预签名 URL）。直传也必须落到
+  // 文件自己的节点上，绝不能签出指向别的桶 / 别的节点的 URL。
+  const idA = await uploadTo(0, "direct-node.txt", "direct-body");
+  const row = fileRows().find((r) => r.id === idA)!;
+  assert.equal(row.node_id, NODE_A, "文件应归属节点A");
+
+  const beforeB = s3B.requests.length;
+  const beforeLegacy = legacy.requests.length;
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idA}`),
+    { params: { id: idA } },
+  );
+
+  assert.equal(res.status, 302, "不带 Range 应走直传");
+  const location = res.headers.get("location")!;
+  assert.ok(
+    location.startsWith(s3A.url),
+    `签名 URL 必须指向文件所属节点A，实际: ${location.slice(0, 80)}`,
+  );
+  assert.ok(location.includes(row.r2_key), "签名 URL 必须指向该对象");
+  assert.ok(!location.includes("sk-a"), "签名 URL 不得包含 secret key");
+
+  assert.equal(s3B.requests.length, beforeB, "别的节点不应收到请求");
+  assert.equal(legacy.requests.length, beforeLegacy, "兜底桶不应收到请求");
+});
+
 test("切换节点状态后，已上传文件仍从原节点下载（不随节点变化漂移）", async () => {
   const idA = await uploadTo(0, "keep.txt", "keep-me");
   const row = fileRows().find((r) => r.id === idA)!;

@@ -7,6 +7,8 @@ import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
   buildDownloadResponse,
+  buildRangeResponseFromFullBody,
+  isFirstRangeSegment,
   parseRangeHeader,
   rangeNotSatisfiable,
 } from "@/lib/download-response";
@@ -80,18 +82,9 @@ export async function GET(
 
   const range = parseRangeHeader(req.headers.get("range"));
   // 只有「整段下载的第一个分段」才计一次：
-  // Range 为空 = 完整下载；Range 为 bytes=0-… = 续传的第一段。
-  const isFirstSegment =
-    !range || /^bytes=0-\d*$/.test(range) || /^bytes=0-$/.test(range);
-
-  if (isFirstSegment) {
-    await db
-      .update(shares)
-      .set({ downloadCount: (share.downloadCount ?? 0) + 1 })
-      .where(eq(shares.id, share.id))
-      .run()
-      .catch(() => {});
-  }
+  // 没有 Range = 完整下载；Range 起点为 0（含 Bytes=0-… 这类写法）= 新下载开始。
+  // 续传段（起点 > 0）与后缀区间（bytes=-N）都不再计数。
+  const isFirstSegment = isFirstRangeSegment(range);
 
   // 分享下载同样按被分享文件自身的 nodeId 定位节点
   let storage;
@@ -105,15 +98,49 @@ export async function GET(
 
   const upstream = await storage.getObject(file.r2Key, range);
   if (upstream.status === 416) {
-    return rangeNotSatisfiable(file.size);
+    return rangeNotSatisfiable(file.size, upstream);
   }
   if (!upstream.ok && upstream.status !== 206) {
     return NextResponse.json({ error: "object_missing" }, { status: 404 });
   }
 
-  return buildDownloadResponse(upstream, {
-    name: file.name,
-    mime: file.mime,
-    lastModified: file.updatedAt ?? null,
-  });
+  let response: Response;
+  if (range && upstream.status === 200) {
+    // 兜底：上游忽略了 Range（200 + 全量）→ 自己裁剪出请求的那一段，
+    // 避免把整份文件当成「这一段」回给客户端（分段下载会拼出损坏的文件）。
+    const total = Number(upstream.headers.get("content-length") || file.size || 0);
+    const sliced = await buildRangeResponseFromFullBody(upstream, range, total, {
+      name: file.name,
+      mime: file.mime,
+      lastModified: file.updatedAt ?? null,
+    });
+    if (!sliced) return rangeNotSatisfiable(file.size, upstream);
+    response = sliced;
+  } else {
+    response = buildDownloadResponse(upstream, {
+      name: file.name,
+      mime: file.mime,
+      lastModified: file.updatedAt ?? null,
+    });
+  }
+
+  // 计数放在上游确实返回内容之后：越界（416）或对象缺失不该被算作一次下载。
+  if (isFirstSegment) {
+    await countDownload(db, share);
+  }
+
+  return response;
+}
+
+/** 分享下载计数 +1（失败不影响下载本身） */
+async function countDownload(
+  db: ReturnType<typeof getDb>,
+  share: { id: string; downloadCount?: number | null },
+) {
+  await db
+    .update(shares)
+    .set({ downloadCount: (share.downloadCount ?? 0) + 1 })
+    .where(eq(shares.id, share.id))
+    .run()
+    .catch(() => {});
 }

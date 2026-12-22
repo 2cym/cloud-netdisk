@@ -13,6 +13,7 @@
 import { test, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -117,6 +118,56 @@ function seedFile(name: string, content: string, userId = USER_ID) {
     )
     .run(id, userId, name, Buffer.byteLength(content), key, NODE_ID, Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
   return { id, key };
+}
+
+// ---------------------------------------------------------------------------
+// 独立 SigV4 校验器
+//
+// 刻意**不复用** aws4fetch 的实现：签名是本次唯一新增的安全敏感代码路径，
+// 用被测库自己的实现去验证它，等于什么都没验证。
+// 这里按 AWS SigV4 规范独立重算，签名不一致就说明预签名有问题。
+// ---------------------------------------------------------------------------
+function rfc3986(s: string) {
+  return s.replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+function hmac(key: Buffer | string, data: string) {
+  return crypto.createHmac("sha256", key).update(data).digest();
+}
+function sha256Hex(data: string) {
+  return crypto.createHash("sha256").update(data).digest("hex");
+}
+function recomputeSigV4(url: string, secret: string, region: string, service: string) {
+  const u = new URL(url);
+  const amzDate = u.searchParams.get("X-Amz-Date") ?? "";
+  const credential = u.searchParams.get("X-Amz-Credential") ?? "";
+  const signedHeaders = u.searchParams.get("X-Amz-SignedHeaders") ?? "";
+  const scope = credential.split("/").slice(1).join("/");
+
+  let encodedPath = decodeURIComponent(u.pathname.replace(/\+/g, " "));
+  encodedPath = encodeURIComponent(encodedPath).replace(/%2F/g, "/");
+  encodedPath = rfc3986(encodedPath);
+
+  // X-Amz-Signature 自身不参与签名（它就是签名结果）
+  const params = [...u.searchParams.entries()]
+    .filter(([k]) => k !== "X-Amz-Signature")
+    .map(([k, v]) => [rfc3986(encodeURIComponent(k)), rfc3986(encodeURIComponent(v))])
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+
+  const canonicalRequest = [
+    "GET",
+    encodedPath,
+    params.map(([k, v]) => `${k}=${v}`).join("&"),
+    `host:${u.host}\n`,
+    signedHeaders,
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
+  const kDate = hmac(`AWS4${secret}`, amzDate.slice(0, 8));
+  const kRegion = hmac(kDate, region);
+  const kService = hmac(kRegion, service);
+  const kSigning = hmac(kService, "aws4_request");
+  return crypto.createHmac("sha256", kSigning).update(stringToSign).digest("hex");
 }
 
 test("Range 分段请求返回 206 与 Content-Range，且声明支持 bytes", async () => {
@@ -359,4 +410,182 @@ test("分享下载不签发预签名直传 URL（避免绕过分享的过期与�
   assert.equal(res.status, 200, "分享下载应直接返回内容");
   assert.equal(res.headers.get("location"), null, "分享下载不得重定向到直传 URL");
   assert.equal(res.headers.get("accept-ranges"), "bytes");
+});
+
+// ---------------------------------------------------------------------------
+// 以下用例来自独立代码审查发现的缺陷，锁死对应行为。
+// ---------------------------------------------------------------------------
+
+test("直传 URL 的签名可被独立 SigV4 校验器验证（不依赖 aws4fetch 自身实现）", async () => {
+  const { id } = seedFile("sigv4.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+  const location = res.headers.get("location")!;
+  const u = new URL(location);
+
+  const expected = recomputeSigV4(location, "sk-dl", "us-west-004", "s3");
+  assert.equal(
+    u.searchParams.get("X-Amz-Signature"),
+    expected,
+    "预签名必须与独立 SigV4 重算结果一致",
+  );
+
+  // 有效期参数参与签名：改了它签名就不再成立
+  const tampered = new URL(location);
+  tampered.searchParams.set("X-Amz-Expires", "86400");
+  assert.notEqual(
+    recomputeSigV4(tampered.toString(), "sk-dl", "us-west-004", "s3"),
+    u.searchParams.get("X-Amz-Signature"),
+    "X-Amz-Expires 必须参与签名",
+  );
+
+  // secret 绝不能出现在 URL 里
+  assert.ok(!location.includes("sk-dl"), "签名 URL 不得包含 secret key");
+});
+
+test("直传 URL 保住文件名与类型（否则中文名会被洗成 _，且文本会被内联渲染）", async () => {
+  const { id } = seedFile("季度报告.pdf", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+  assert.equal(res.status, 302);
+
+  const u = new URL(res.headers.get("location")!);
+  const disp = u.searchParams.get("response-content-disposition");
+  assert.ok(disp, "直传必须让 B2 带上 Content-Disposition");
+  assert.ok(
+    disp.includes("filename*=UTF-8''"),
+    `必须带 RFC 5987 文件名，实际: ${disp}`,
+  );
+  // 解码后应还原出原始中文名
+  const star = /filename\*=UTF-8''([^;]+)/.exec(disp);
+  assert.ok(star, `缺少 filename*，实际: ${disp}`);
+  assert.equal(decodeURIComponent(star[1]), "季度报告.pdf");
+
+  assert.ok(u.searchParams.get("response-content-type"), "直传必须带 Content-Type 覆盖");
+  assert.ok(
+    disp.startsWith("attachment;"),
+    "下载必须强制 attachment，避免 text/html 被内联渲染",
+  );
+});
+
+test("中转路径的 Range 必须参与签名（否则 B2 会忽略分段，退化成重复下载整文件）", async () => {
+  const { id } = seedFile("signed-range.txt", CONTENT);
+
+  await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=0-9" },
+    }),
+    { params: { id } },
+  );
+
+  const hits = s3.requests.filter((r) => r.method === "GET" && r.key.includes("signed-range.txt"));
+  assert.ok(hits.length > 0, "应当有请求打到对象");
+  const last = hits[hits.length - 1];
+  assert.ok(last.rangeRequested, "请求应带 Range 头");
+  assert.ok(last.rangeHonored, "Range 必须参与签名，否则 B2 不分段");
+});
+
+test("上游忽略 Range（返回 200 全量）时，服务端自己裁剪出请求的那一段", async () => {
+  const { id } = seedFile("ignored-range.txt", CONTENT);
+  const total = Buffer.byteLength(CONTENT);
+
+  // 模拟「B2 忽略 Range」的极端情况
+  s3.ignoreRange = true;
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`, {
+        headers: { range: "bytes=10-19" },
+      }),
+      { params: { id } },
+    );
+
+    assert.equal(res.status, 206, "必须仍然返回 206");
+    assert.equal(res.headers.get("content-range"), `bytes 10-19/${total}`);
+    assert.equal(res.headers.get("content-length"), "10");
+    const body = await res.text();
+    assert.equal(body, CONTENT.slice(10, 20), "只能给请求的那一段，不能给整份文件");
+  } finally {
+    s3.ignoreRange = false;
+  }
+});
+
+test("416 的总长度取自上游（B2 的权威值），而不是数据库里的记录", async () => {
+  const { id } = seedFile("upstream-416.txt", CONTENT);
+  const total = Buffer.byteLength(CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: `bytes=${total + 10}-` },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 416);
+  assert.equal(res.headers.get("content-range"), `bytes */${total}`);
+});
+
+test("分享下载计数：起点为 0 的请求计一次（大小写不敏感），续传段不再计数", async () => {
+  const { id } = seedFile("share-count.txt", CONTENT);
+
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-count', ?, ?, 'tok-count', NULL, NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  const countOf = () =>
+    (sqlite.prepare("SELECT download_count FROM shares WHERE id = 'share-count'").get() as any)
+      .download_count;
+
+  // 大写单位：HTTP 的 range unit 大小写不敏感，同样算「开始一次新下载」
+  const first = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-count/download", {
+      headers: { range: "Bytes=0-9" },
+    }),
+    { params: { token: "tok-count" } },
+  );
+  assert.equal(first.status, 206);
+  assert.equal(countOf(), 1, "起点为 0 的首个分段应计一次");
+
+  // 续传段：起点不为 0，不应再计
+  const second = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-count/download", {
+      headers: { range: "bytes=10-19" },
+    }),
+    { params: { token: "tok-count" } },
+  );
+  assert.equal(second.status, 206);
+  assert.equal(countOf(), 1, "续传分段不应重复计数");
+});
+
+test("越界的分享下载请求不计入下载次数", async () => {
+  const { id } = seedFile("share-416.txt", CONTENT);
+  const total = Buffer.byteLength(CONTENT);
+
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-416', ?, ?, 'tok-416', NULL, NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  const res = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-416/download", {
+      headers: { range: `bytes=${total + 10}-` },
+    }),
+    { params: { token: "tok-416" } },
+  );
+
+  assert.equal(res.status, 416);
+  const count = (sqlite
+    .prepare("SELECT download_count FROM shares WHERE id = 'share-416'")
+    .get() as any).download_count;
+  assert.equal(count, 0, "越界请求不该被算作一次下载");
 });

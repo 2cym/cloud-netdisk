@@ -150,12 +150,23 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
      * 取对象原始响应（支持 Range 透传）。
      * 预览接口需要完整拿到 200/206/416 状态与 Content-Range 头，
      * 因此直接返回底层 Response，由调用方决定如何透传。
+     *
+     * **Range 必须参与签名**：真实 B2 对未参与签名的 Range 头
+     * 一律返回 200 + 全量内容（实测：预签名 URL 的 SignedHeaders
+     * 只有 host，带 Range 仍是 200 全量），分段下载会退化成
+     * 「重复下载整文件 N 次」，断点续传随之失效。
+     * aws4fetch 默认把 range 放进 UNSIGNABLE_HEADERS（不签名），
+     * 这里用 allHeaders 让 Range 进入 SignedHeaders，B2 才会真正分段。
      */
     async getObject(key: string, range?: string | null) {
       const url = `${bucketUrl}/${key}`;
       const headers: Record<string, string> = {};
       if (range) headers["Range"] = range;
-      return aws.fetch(url, { method: "GET", headers });
+      return aws.fetch(url, {
+        method: "GET",
+        headers,
+        ...(range ? { aws: { allHeaders: true } } : {}),
+      });
     },
 
     /**
@@ -168,18 +179,32 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
      * - URL 只在服务端鉴权通过后签发，且带有效期（默认 600 秒）；
      * - 只签发 GET（读），不签发 PUT/DELETE，写入路径一律走服务端代理；
      * - 签发时固定对象 key 与桶，不可被参数篡改指向别的对象；
-     * - 有效期上限 7 天，超出即拒绝，不给「永久链接」留口子。
+     * - 有效期上限 7 天，超出的请求会被**收紧**到 7 天，不给「永久链接」留口子。
      *
      * @param key           对象 key
      * @param expiresInSeconds 签名有效期（秒）
+     * @param overrides     响应头覆盖。直传时最终响应由 B2 产生，
+     *                       必须由 B2 带上 Content-Disposition（文件名）与
+     *                       Content-Type：否则浏览器会把 URL 末段当文件名
+     *                       （对象 key 里的中文名已被 storageKey 洗成 "_"），
+     *                       且 text/plain、text/html 会被内联渲染而不是下载。
      */
-    async presignGet(key: string, expiresInSeconds = 600) {
+    async presignGet(
+      key: string,
+      expiresInSeconds = 600,
+      overrides?: { contentDisposition?: string; contentType?: string },
+    ) {
       const expires = Math.min(Math.max(1, Math.floor(expiresInSeconds)), 7 * 24 * 3600);
-      const url = `${bucketUrl}/${key}`;
       // 先把 X-Amz-Expires 写进 query，再一次性完成查询签名
       // （签名覆盖 query，改动 query 必须重新签，所以只签一次）。
-      const target = new URL(url);
+      const target = new URL(`${bucketUrl}/${key}`);
       target.searchParams.set("X-Amz-Expires", String(expires));
+      if (overrides?.contentDisposition) {
+        target.searchParams.set("response-content-disposition", overrides.contentDisposition);
+      }
+      if (overrides?.contentType) {
+        target.searchParams.set("response-content-type", overrides.contentType);
+      }
       const signed = await aws.sign(
         { toString: () => target.toString() },
         {

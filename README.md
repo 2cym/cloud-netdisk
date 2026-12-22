@@ -61,7 +61,7 @@ Next 14.2.22 已过官方支持期，OpenNext 构建需显式带 `--dangerouslyU
 | PATCH | `/api/files/:id` | 重命名 `{name}` |
 | DELETE | `/api/files/:id` | 删除（递归，D1 走 batch） |
 | PUT | `/api/upload?name=&parentId=` | 流式上传到 B2 |
-| GET | `/api/download/:id` | 下载文件。不带 Range 时 302 重定向到 B2 直传；带 Range 时经 Worker 中转并返回 206（支持断点续传） |
+| GET | `/api/download/:id` | 下载文件。不带 Range 时 302 重定向到 B2 直传（签名 URL 带原文件名）；带 Range 时经 Worker 中转并返回 206（支持断点续传）。加 `?proxy=1` 可强制中转（鉴权不变，仅性能开关） |
 | GET | `/api/download/folder/:id` | 文件夹流式打包成 ZIP |
 | GET | `/api/preview/:id` | 在线预览（透传 Range，视频可拖进度条） |
 | GET | `/api/s/:token` | 分享信息 |

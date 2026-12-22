@@ -2,6 +2,9 @@
 
 本文件记录 `/api/download/**` 这条链路的诊断结论、优化改动与实测性能对比。
 
+> 文档分两轮：第一轮是最初的优化与测量；第二轮是**独立代码审查**后发现的
+> 缺陷与加固（见 §2.7），两轮都保留，便于对照。
+
 ## 一、诊断结论（优化前）
 
 链路：**浏览器 → Cloudflare Worker → 网盘应用 → Backblaze B2 → 浏览器**
@@ -34,8 +37,13 @@
 
 - `buildDownloadResponse()`：转发上游状态码（206 / 416 必须原样透传）、
   `Content-Length`、`Content-Range`、`Accept-Ranges`
-- `rangeNotSatisfiable()`：416 响应带 `Content-Range: bytes */<total>`
-- `parseRangeHeader()`：只认 `bytes=` 前缀
+- `rangeNotSatisfiable()`：416 响应带 `Content-Range: bytes */<total>`，
+  **优先取上游（B2）给出的值**——那是权威的总长度
+- `parseRangeHeader()`：只认 `bytes=` 单位（大小写不敏感），**只支持单段区间**；
+  多段 Range（`bytes=0-9,20-29`）会被忽略并退回整段下载
+- `parseRangeSpec()`：把 Range 解析成实际闭区间（支持 `bytes=N-`、`bytes=-N`）
+- `isFirstRangeSegment()`：判断这次请求是否算「一次新下载的开始」
+- `buildRangeResponseFromFullBody()`：上游忽略 Range 时的兜底裁剪（见 §2.7.2）
 
 ### 2.2 `/api/download/[id]`（列表页下载）
 
@@ -44,14 +52,17 @@
   签名 URL 只对**这一个对象**有效，且不可被参数篡改指向别的对象。
   预签名失败时**降级**回中转（不吞错，只降级），下载功能不中断。
 - **Range 中转**：客户端带 `Range` 时走中转并透传分段，返回 206 + `Content-Range`，
-  支持断点续传与多线程分段下载。
-- `?proxy=1` 可强制中转，用于对比测量与排障。
+  支持断点续传与多线程分段下载。Range **参与签名**（见 §2.7.1）。
+- `?proxy=1` 可强制中转，用于对比测量与排障（鉴权仍然照常执行，
+  它只是性能开关，不是后门）。
 
 ### 2.3 `/api/s/[token]/download`（分享下载）
 
 - 支持 Range（206 / 416），断点续传可用。
 - **计数口径修正**：旧实现把「每次请求」都算作一次下载，断点续传会产生多次请求
-  从而虚增计数。现在只在「一次新下载的首个分段」（`bytes=0-…` 或无 Range）时计数。
+  从而虚增计数。现在只在「一次新下载的开始」时计数，判定依据是**区间起点为 0**
+  （`bytes=0-…`、`Bytes=0-9` 这类大小写不敏感的写法都算），续传段与后缀区间
+  （`bytes=-N`）不再计数；越界（416）与对象缺失也不再计数。
 - **不签发直传 URL**：分享链接是公开入口，签发预签名 URL 会让拿到分享链接的人
   得到一个可直连 B2 的凭证，从而绕过分享的过期与密码校验。分享下载保持中转。
   权限、过期、密码语义与优化前完全一致。
@@ -65,16 +76,97 @@
 ### 2.5 `lib/storage.ts` 新增 `presignGet()`
 
 - S3 兼容的查询签名（`X-Amz-Algorithm=AWS4-HMAC-SHA256` 等）。
-- 有效期可调、**上限 7 天**，默认调用方传 600 秒。
+- 有效期可调、**上限 7 天**（超出则收紧到 7 天），默认调用方传 600 秒。
 - 只签发 GET（读）；写入路径一律走服务端代理，不存在「拿到 URL 就能写」的路径。
 - 签名 URL 不包含 secret key。
+- 支持**响应头覆盖**（`response-content-disposition`、`response-content-type`），
+  理由见 §2.7.3。
 
 ### 2.6 缓存与安全
 
-- 所有下载响应统一 `Cache-Control: private, no-store`：
+- 三个下载入口（`/api/download/[id]`、`/api/s/[token]/download`、
+  `/api/open/download/[id]`）的响应统一 `Cache-Control: private, no-store`：
   私有文件既不会被共享缓存留存给他人，也不会在文件更新后返回旧内容。
 - 302 直传响应同样 `private, no-store`（签名 URL 带凭证，不能被中间层留存）。
 - 响应带 `X-Content-Type-Options: nosniff`。
+- **注意**：`/api/preview/[id]`（在线预览，inline 语义）与 WebDAV
+  （`lib/webdav/handler.ts`）有各自独立的响应头策略，**不在**上面这条统一口径内：
+  预览用 `private, max-age=0, must-revalidate`（允许浏览器条件请求，便于拖动进度条），
+  WebDAV 用 `no-store`。它们不是「下载」语义，缓存口径本就不同。
+
+### 2.7 第二轮：独立审查发现的缺陷与加固
+
+第一轮实现完成后，请独立审查代理做了一轮只读审查（逐文件比对 + 运行时探针 +
+独立 SigV4 重算）。它给出 `VERDICT: FAIL`，指出一个阻断项与若干重要项，
+逐条修复如下。
+
+#### 2.7.1 【阻断/重要】Range 必须参与签名
+
+**问题**：第一轮的 `storage.getObject(key, range)` 用 `aws.fetch` 转发 Range，
+但 `aws4fetch` 的 `UNSIGNABLE_HEADERS` 包含 `range`——**Range 头不参与签名**。
+而实测表明 B2 对未签名的 Range 一律返回 `200` + 全量内容。
+也就是说，第一轮的「Range 透传」很可能根本没有生效，
+客户端要分段，拿到的仍是整份文件（§3.2 的 4 倍字节数就是证据）。
+
+更糟的是：假 S3 测试对任何 Range 都无条件返回 206，**结构性地掩盖了这个缺陷**，
+45/45 全绿并不能证明生产环境会返回 206。
+
+**修复**：
+
+1. `storage.getObject()` 在带 Range 时用 `aws: { allHeaders: true }`，
+   让 Range 进入 `SignedHeaders`（实测签名头变为
+   `host;range;x-amz-content-sha256;x-amz-date`）。
+2. 假 S3 复刻真实 B2 的行为：**Range 必须参与签名才会被采纳**，
+   未签名则忽略并返回 `200` + 全量；测试因此能在 B2 行为变化时立刻报警。
+3. 新增测试「中转路径的 Range 必须参与签名」直接断言这一点。
+
+#### 2.7.2 【重要】上游忽略 Range 时的兜底裁剪
+
+即使 Range 已签名，也不应把「客户端要分段」的正确性完全押在上游行为上。
+新增 `buildRangeResponseFromFullBody()`：当上游对带 Range 的请求返回
+`200` + 全量时，服务端自己按请求区间裁剪出正确的一段，返回
+`206 + Content-Range + Content-Length`。
+
+这样「客户端请求哪一段，就只给哪一段」永远成立——
+否则客户端会把 N 份完整文件拼在一起，得到**损坏的文件**。
+新增测试「上游忽略 Range（返回 200 全量）时，服务端自己裁剪出请求的那一段」
+用假 S3 的 `ignoreRange` 开关复刻该场景。
+
+#### 2.7.3 【阻断】直传路径必须保住文件名与类型
+
+**问题**：第一轮的 302 直传响应只有 `Location`、`Cache-Control`、`X-Content-Type-Options`，
+**没有 `Content-Disposition`，也没有 `Content-Type`**。而最终响应由 B2 产生，
+B2 侧对象元数据里根本没有 `Content-Disposition`（单段上传只设了 `Content-Type`，
+分片上传恒为 `application/octet-stream`）。后果：
+
+- **文件名被换成对象 key 的末段**。`storageKey()` 会把非 `[A-Za-z0-9._-]`
+  字符替换成 `_`，于是「会议纪要.docx」下载后变成 `_.docx`、「季度报告.pdf」
+  变成 `_.pdf`。
+- **`<a download>` 失效**。302 之后的最终 URL 是跨源的，`download` 属性不再生效，
+  浏览器改为普通导航；而 B2 返回的 `Content-Type` 是上传时存的浏览器 `file.type`，
+  `text/plain` / `text/html` / `application/pdf` 会**在标签页内联渲染而不是下载**，
+  `text/html` 更是在 B2 域名下被当作页面渲染。
+
+代理路径不受影响（它走 `buildDownloadResponse`），所以这是直传路径独有的回归，
+而直传是默认路径。
+
+**修复**：签名前把响应头覆盖写进 query——
+`response-content-disposition`（带 `filename*=UTF-8''…` 的完整文件名）与
+`response-content-type`。这两个参数是 S3 兼容 API 的标准响应头覆盖，
+参与查询签名，B2 会照此返回。新增测试「直传 URL 保住文件名与类型」断言
+中文名能在 `filename*` 里原样还原，且 disposition 以 `attachment;` 开头。
+
+#### 2.7.4 【重要】其余修正
+
+| 问题 | 修复 |
+| --- | --- |
+| 分享计数正则大小写敏感，`Bytes=0-9` / 多段 Range 会漏计；`bytes=0-$` 分支是死代码 | 改为 `isFirstRangeSegment()`：解析出区间后判断**起点是否为 0** |
+| 计数发生在取上游之前，越界请求也被计一次 | 计数移到上游确实返回内容之后，416 / 缺失不计数 |
+| 416 丢弃上游权威的 `Content-Range`，改用数据库里的 `row.size`（可能为 0 或陈旧） | `rangeNotSatisfiable()` 优先取上游的 `Content-Range` |
+| `Content-Range` 无条件透传，可能出现「200 + Content-Range」的矛盾组合 | 只在 206 / 416 时透传 |
+| `buildDownloadResponse` 的 `opts.status` 是死参数 | 删除 |
+| 有效期注释写「超出即拒绝」，实际是静默收紧 | 注释改为「超出则收紧到 7 天」 |
+| 预签名签名没有任何测试覆盖（假 S3 不校验签名） | 新增**独立 SigV4 重算**测试（不复用 aws4fetch 的实现）：签名必须逐字节一致；篡改 `X-Amz-Expires` 后签名必须不再成立；URL 不得含 secret |
 
 ## 三、实测性能对比
 
@@ -121,11 +213,16 @@
 
 这直接决定了实现方式：
 
-> **带 Range 的请求必须走 Worker 中转**（中转时 Range 由服务端签名转发，可靠返回 206）；
+> **带 Range 的请求不能走预签名直传**——查询签名无法覆盖 Range 头，
+> 分段语义会退化成重复下载整文件；
 > **不带 Range 的整段下载才走直传**（收益最大，且不涉及分段语义）。
 
 对应到代码：`/api/download/[id]` 里 `if (!forceProxy && !range)` 才走直传分支。
 这条约束已写成回归测试（`test/download.test.ts`：「带 Range 的请求必须走中转」）。
+
+第二轮审查在此之上补齐了另一半：**中转路径现在让 Range 参与签名**
+（§2.7.1），并加了兜底裁剪（§2.7.2），
+所以「带 Range 走中转」不再是「希望上游认这个 Range」，而是「上游不认就自己裁」。
 
 ### 3.3 已知限制
 
@@ -136,18 +233,24 @@
   「所有下载都经 Worker 中转」会等量消耗 B2 的 Class B 下载配额且无法规避。
   直传并不会减少 B2 侧的下载量，但能省掉 Worker 出站这一跳的延迟与失败点。
 - 受此影响，**优化后（Range 中转侧）的分段与断点续传数值未能复测**，
-  只有优化前的完整数据。恢复配额后需补测。
-- 测量脚本 `.audit/bench-download.mjs` 的「中转 + Range」分支首轮存在缺陷
+  只有优化前的完整数据。恢复配额后需补测（`npm run bench:download`）。
+- 测量脚本 `scripts/bench-download.mjs` 的「中转 + Range」分支首轮存在缺陷
   （用了未签名的裸 `fetch`），已修正为 `aws.fetch` + Range 头，
   待配额恢复后重跑。
+- **B2 是否接受 `response-content-disposition` 覆盖参数**尚未在真实 B2 上验证
+  （直传文件名依赖它）。需要在配额恢复后实测；
+  若 B2 不支持该参数，直传路径必须退回代理模式或改用其它文件名传递方式。
+- **B2 对「已签名的 Range」是否返回 206**同样需要真实复测
+  （当前依据是「未签名 Range 返回 200 全量」这一实测反推）。
+  即便 B2 行为异常，§2.7.2 的兜底裁剪也保证客户端拿到的一定是正确的分段。
 
 ## 四、安全约束核对
 
 | 约束 | 落实情况 |
 | --- | --- |
 | 用户权限检查不被绕过 | 直传 URL 仅在会话校验 + 文件归属校验通过后签发 |
-| 私有文件不因缓存泄漏 | 全部下载响应 `private, no-store`；302 响应同样 `no-store` |
+| 私有文件不因缓存泄漏 | 三个下载入口的响应 `private, no-store`；302 响应同样 `no-store` |
 | 分享链接权限与过期正确 | 分享口不签发直传 URL；过期 410、带密码未解锁 401 逻辑未改 |
-| 文件内容不损坏 | 每组多次测量 SHA-256 摘要一致；断点续传拼接结果与原文件逐字节相等（测试断言） |
-| 上传/删除/预览/分享不回归 | `npm run test` 45/45 通过（含原 34 项 + 新增 11 项下载契约测试） |
+| 文件内容不损坏 | 每组多次测量 SHA-256 摘要一致；断点续传拼接结果与原文件逐字节相等（测试断言）；上游忽略 Range 时服务端自行裁剪，保证「要哪一段只给哪一段」 |
+| 上传/删除/预览/分享不回归 | `npm run test` **52/52** 通过（原 34 + 第一轮新增 11 + 第二轮新增 7） |
 | 不泄露 B2 Key/Secret/Token/签名参数 | 签名 URL 只含 access key id 与签名，**不含 secret key**；日志与文档均不打印签名参数 |
