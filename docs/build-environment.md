@@ -19,7 +19,7 @@
 ```
 npm ci --legacy-peer-deps   ✅ 583 packages / 44s
 npm run typecheck           ✅ 0 errors
-npm run test                ✅ 54/54 passed
+npm run test                ✅ 56/56 passed
 npm run build               ✅ next build 成功（全部路由产出）
 opennextjs-cloudflare build ✅ 生成 .open-next/worker.js
 wrangler dev --local        ✅ HTTP 200
@@ -31,8 +31,8 @@ wrangler dev --local        ✅ HTTP 200
 
 | Node | npm ci | typecheck | test | next build | OpenNext build | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **22.24.0** | ✅ | ✅ 0 errors | ✅ 54/54 | ✅ | ✅ | **推荐**（CI 已对齐） |
-| 22.20.0 (WSL) | ✅ | ✅ | ✅ 54/54 | ✅ | ✅ | 与 22.24.0 一致 |
+| **22.24.0** | ✅ | ✅ 0 errors | ✅ 56/56 | ✅ | ✅ | **推荐**（CI 已对齐） |
+| 22.20.0 (WSL) | ✅ | ✅ | ✅ 56/56 | ✅ | ✅ | 与 22.24.0 一致 |
 | 20.19.4 / 20.20.2 | ✅ | ✅ | ❌ | ❌ | ❌ | 见下 |
 | 26.14.0 | ⚠️ npm 本身损坏 | — | ✅（Node 26 需 `--experimental-strip-types`） | ❌ workerd 崩溃 | ❌ | 见第二节 |
 
