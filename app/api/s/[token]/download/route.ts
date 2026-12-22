@@ -6,8 +6,7 @@ import { files, shares } from "@/drizzle/schema";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
-  buildDownloadResponse,
-  buildRangeResponseFromFullBody,
+  buildRangeAwareResponse,
   isFirstRangeSegment,
   parseRangeHeader,
   rangeNotSatisfiable,
@@ -104,25 +103,14 @@ export async function GET(
     return NextResponse.json({ error: "object_missing" }, { status: 404 });
   }
 
-  let response: Response;
-  if (range && upstream.status === 200) {
-    // 兜底：上游忽略了 Range（200 + 全量）→ 自己裁剪出请求的那一段，
-    // 避免把整份文件当成「这一段」回给客户端（分段下载会拼出损坏的文件）。
-    const total = Number(upstream.headers.get("content-length") || file.size || 0);
-    const sliced = await buildRangeResponseFromFullBody(upstream, range, total, {
-      name: file.name,
-      mime: file.mime,
-      lastModified: file.updatedAt ?? null,
-    });
-    if (!sliced) return rangeNotSatisfiable(file.size, upstream);
-    response = sliced;
-  } else {
-    response = buildDownloadResponse(upstream, {
-      name: file.name,
-      mime: file.mime,
-      lastModified: file.updatedAt ?? null,
-    });
-  }
+  // 兜底在 buildRangeAwareResponse 里：上游忽略了 Range（200 + 全量）时，
+  // 自己裁剪出请求的那一段，避免把整份文件当成「这一段」回给客户端
+  // （分段下载会拼出损坏的文件）。
+  const response = await buildRangeAwareResponse(upstream, range, file.size, {
+    name: file.name,
+    mime: file.mime,
+    lastModified: file.updatedAt ?? null,
+  });
 
   // 计数放在上游确实返回内容之后：越界（416）或对象缺失不该被算作一次下载。
   if (isFirstSegment) {

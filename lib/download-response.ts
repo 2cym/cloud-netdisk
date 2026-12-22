@@ -245,3 +245,37 @@ export async function buildRangeResponseFromFullBody(
   headers.set("Content-Range", `bytes ${start}-${end}/${totalSize}`);
   return new Response(sliced, { status: 206, headers });
 }
+
+/**
+ * 三处下载入口共用的「带 Range 的响应」构造。
+ *
+ * 决策顺序：
+ * 1. 上游已经给了正确的分段（206）→ 原样透传；
+ * 2. 上游忽略了 Range（200 + 全量）→ 自己裁剪出请求的那一段；
+ * 3. **总长度未知** → 不裁剪，直接整段返回。
+ *    宁可让客户端多下一次，也绝不能切出一个错误的区间——
+ *    错误的区间会让客户端在续传时拼出损坏的文件。
+ */
+export async function buildRangeAwareResponse(
+  upstream: Response,
+  range: string | null | undefined,
+  totalSize: number,
+  opts: DownloadHeaderOptions,
+): Promise<Response> {
+  if (!range || upstream.status !== 200) {
+    return buildDownloadResponse(upstream, opts);
+  }
+
+  const total = Number(upstream.headers.get("content-length") || totalSize || 0);
+  if (total <= 0) {
+    // 长度未知：无法可靠裁剪，整段返回
+    return buildDownloadResponse(upstream, opts);
+  }
+
+  const sliced = await buildRangeResponseFromFullBody(upstream, range, total, opts);
+  if (!sliced) {
+    // 区间无法满足（越界）→ 416
+    return rangeNotSatisfiable(total, upstream);
+  }
+  return sliced;
+}

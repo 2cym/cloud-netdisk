@@ -8,8 +8,7 @@ import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
-  buildDownloadResponse,
-  buildRangeResponseFromFullBody,
+  buildRangeAwareResponse,
   contentDisposition,
   parseRangeHeader,
   rangeNotSatisfiable,
@@ -115,20 +114,10 @@ export async function GET(
     return NextResponse.json({ error: "object_missing" }, { status: 404 });
   }
 
-  // 兜底：上游忽略了 Range（200 + 全量）→ 自己裁剪出请求的那一段。
-  // 绝不能把整份文件当成「这一段」回给客户端，否则分段下载会拼出损坏的文件。
-  if (range && upstream.status === 200) {
-    const total = Number(upstream.headers.get("content-length") || row.size || 0);
-    const sliced = await buildRangeResponseFromFullBody(upstream, range, total, {
-      name: row.name,
-      mime: row.mime,
-      lastModified: row.updatedAt ?? null,
-    });
-    if (sliced) return sliced;
-    return rangeNotSatisfiable(row.size, upstream);
-  }
-
-  return buildDownloadResponse(upstream, {
+  // 兜底在 buildRangeAwareResponse 里：上游忽略了 Range（200 + 全量）时，
+  // 自己裁剪出请求的那一段。绝不能把整份文件当成「这一段」回给客户端，
+  // 否则分段下载会拼出损坏的文件。
+  return buildRangeAwareResponse(upstream, range, row.size, {
     name: row.name,
     mime: row.mime,
     lastModified: row.updatedAt ?? null,

@@ -565,6 +565,30 @@ test("分享下载计数：起点为 0 的请求计一次（大小写不敏感�
   assert.equal(countOf(), 1, "续传分段不应重复计数");
 });
 
+test("总长度未知时不切片：宁可整段返回，也不给出错误的区间", async () => {
+  // 上游既不给 content-length，数据库里的 size 也是 0 时，
+  // 无法可靠裁剪。此时必须整段返回——切出一个错误区间会让客户端
+  // 在续传时拼出损坏的文件。
+  const { buildRangeAwareResponse } = await import("../lib/download-response.ts");
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(CONTENT));
+      controller.close();
+    },
+  });
+  const upstream = new Response(stream, { status: 200 });
+
+  const res = await buildRangeAwareResponse(upstream, "bytes=0-9", 0, {
+    name: "unknown-size.txt",
+    mime: "text/plain",
+  });
+
+  assert.equal(res.status, 200, "长度未知时不应给出 206");
+  assert.equal(res.headers.get("content-range"), null, "不应给出无依据的 Content-Range");
+  assert.equal(await res.text(), CONTENT, "应当整段返回完整内容");
+});
+
 test("越界的分享下载请求不计入下载次数", async () => {
   const { id } = seedFile("share-416.txt", CONTENT);
   const total = Buffer.byteLength(CONTENT);
