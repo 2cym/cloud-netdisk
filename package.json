@@ -14,7 +14,8 @@
     "db:migrate": "wrangler d1 migrations apply netdisk-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply netdisk-db --remote",
     "typecheck": "tsc --noEmit && tsc -p test/tsconfig.json",
-    "test": "node --experimental-test-module-mocks --import ./test/register.mjs --test test/*.test.ts"
+    "test": "node --experimental-test-module-mocks --import ./test/register.mjs --test test/*.test.ts",
+    "bench:download": "node scripts/bench-download.mjs"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.7.4",

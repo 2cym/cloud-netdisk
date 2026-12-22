@@ -11,13 +11,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Node 22：测试栈依赖 node:sqlite（Node 22.5+ 才内置），
+      # Node 20 无法加载，npm run test 会直接失败。
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      # 关键：不用 npm ci，直接用 install 暴力装，绕开死板的版本校验
       - name: Install Dependencies
-        run: npm install --legacy-peer-deps
+        # 用 npm ci（按 package-lock.json 精确还原依赖树），而不是 npm install。
+        # --legacy-peer-deps 是必需的：next@14.2.22 与 @opennextjs/cloudflare@1.20.15
+        # 的 peer 声明天然冲突（后者要求 next >=15.5.28），本项目保留 Next 14
+        # 并靠 --dangerouslyUseUnsupportedNextVersion 放行。
+        run: npm ci --legacy-peer-deps
+
+      # 门禁：类型检查与测试必须通过才允许构建部署
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm run test
 
       # 关键：带上那个忽略版本警告的 flag
       - name: Build (OpenNext)

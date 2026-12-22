@@ -10,7 +10,7 @@
 | 项 | 版本 |
 | --- | --- |
 | OS | Ubuntu 24.04（WSL2）/ ubuntu-latest（CI） |
-| Node.js | 20 LTS（CI 现状）或 22 LTS（本地实测通过） |
+| Node.js | **22 LTS**（CI 已升级到 22；Node 20 与本项目不兼容，见 1.1） |
 | npm | 10.x（随 Node 附带） |
 | 安装命令 | `npm ci --legacy-peer-deps` |
 
@@ -25,7 +25,36 @@ opennextjs-cloudflare build ✅ 生成 .open-next/worker.js
 wrangler dev --local        ✅ HTTP 200
 ```
 
-**Windows 原生不推荐用于构建**，原因见下节。
+**Windows 原生不推荐用于构建**，原因见第二节。
+
+## 1.1 Node 版本矩阵（实测）
+
+| Node | npm ci | typecheck | test | next build | OpenNext build | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **22.24.0** | ✅ | ✅ 0 errors | ✅ 44/44 | ✅ | ✅ | **推荐**（CI 已对齐） |
+| 22.20.0 (WSL) | ✅ | ✅ | ✅ 44/44 | ✅ | ✅ | 与 22.24.0 一致 |
+| 20.19.4 / 20.20.2 | ✅ | ✅ | ❌ | ❌ | ❌ | 见下 |
+| 26.14.0 | ⚠️ npm 本身损坏 | — | ✅（Node 26 需 `--experimental-strip-types`） | ❌ workerd 崩溃 | ❌ | 见第二节 |
+
+### Node 20 为什么不行（实测报错）
+
+```
+# npm run test
+TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".ts" for test/multi-node.test.ts
+  → Node 20 不支持直接运行 TypeScript 文件（类型剥离是 Node 22.6+ 的能力）
+
+# npm run build
+TypeError: Cannot read properties of undefined (reading 'bind')
+  at undici/lib/interceptor/decompress.js:78:30
+  → Next 14 依赖的 undici 版本用到了 Node 20 没有的 API
+```
+
+即 **Node 20 与本项目的 Next 14 + 测试栈都不兼容**。
+CI 此前用 Node 20 且**完全没有执行测试与 typecheck**（workflow 里没有这两个步骤），
+所以这个问题一直没被发现。CI 已升级为 Node 22 并加入 typecheck / test 门禁。
+
+另：Node 26 自带的 npm 11.21.3 在本机损坏（`Cannot find module './cache/policy.js'`），
+`npm install` 不可用；Node 22/20 自带的 npm 10.x 正常。
 
 ## 二、Windows 原生构建失败：根因分析
 
