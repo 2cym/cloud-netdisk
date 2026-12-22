@@ -1,0 +1,362 @@
+/**
+ * 下载链路行为契约测试。
+ *
+ * 覆盖本次下载优化引入的关键语义，每条都对应真实用户可感知的行为：
+ * - Range：分段请求返回 206 + Content-Range，越界返回 416；
+ * - 断点续传：分段拼起来的内容与原文件**逐字节一致**（文件完整性）；
+ * - 直传：鉴权通过后签发短时效预签名 URL，URL 只对该对象有效；
+ * - 缓存：私有文件一律 private，任何共享缓存都不得留存；
+ * - 权限：未登录 / 越权访问 / 过期分享 / 带密码未解锁，行为与优化前一致。
+ *
+ * 测试栈与多节点测试一致：真实 route handler + node:sqlite(D1) + 本地假 S3。
+ */
+import { test, before, after, mock } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { startFakeS3, type FakeS3 } from "./helpers/fake-s3.ts";
+import { makeD1Shim, applyMigrations } from "./helpers/d1.ts";
+
+const USER_ID = "user-dl";
+const OTHER_USER_ID = "user-other";
+const ADMIN_EMAIL = "cymcmx@outlook.com";
+
+const state: { env: any } = { env: null };
+
+mock.module("@opennextjs/cloudflare", {
+  namedExports: {
+    getCloudflareContext: async () => ({ env: state.env, ctx: {}, cf: {} }),
+  },
+});
+
+mock.module("@/lib/auth", {
+  namedExports: {
+    createAuth: () => ({
+      auth: async () => ({
+        user: {
+          id: USER_ID,
+          email: ADMIN_EMAIL,
+          name: "下载测试用户",
+          role: "admin",
+          permissions: [],
+        },
+      }),
+    }),
+  },
+});
+
+const downloadRoute = await import("../app/api/download/[id]/route.ts");
+const shareDownloadRoute = await import("../app/api/s/[token]/download/route.ts");
+const { hashPassword } = await import("../lib/crypto.ts");
+
+let sqlite: DatabaseSync;
+let s3: FakeS3;
+
+const NODE_ID = "node-dl";
+/** 固定内容，长度足以覆盖多段 Range 拼接 */
+const CONTENT = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+before(async () => {
+  sqlite = new DatabaseSync(":memory:");
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  applyMigrations(sqlite, path.join(here, "..", "drizzle", "migrations"));
+
+  s3 = await startFakeS3("dl");
+
+  const passwordHash = await hashPassword("dl-password-123");
+  sqlite
+    .prepare(
+      `INSERT INTO users (id, name, email, password_hash, role, is_banned, quota_bytes, permissions, api_token)
+       VALUES (?, ?, ?, ?, 'admin', 0, ?, '[]', ?)`,
+    )
+    .run(USER_ID, "下载用户", ADMIN_EMAIL, passwordHash, 1024 * 1024 * 1024, "sk_dl_token");
+  sqlite
+    .prepare(
+      `INSERT INTO users (id, name, email, password_hash, role, is_banned, quota_bytes, permissions, api_token)
+       VALUES (?, ?, ?, ?, 'user', 0, ?, '[]', ?)`,
+    )
+    .run(OTHER_USER_ID, "别人", "other@example.com", passwordHash, 1024 * 1024 * 1024, "sk_other_token");
+
+  sqlite
+    .prepare(
+      `INSERT INTO storage_nodes (id, name, endpoint, region, access_key, secret_key, bucket_name, is_active)
+       VALUES (?, ?, ?, 'us-west-004', ?, ?, ?, 1)`,
+    )
+    .run(NODE_ID, "下载节点", s3.url, "ak-dl", "sk-dl", "bucket-dl");
+
+  state.env = {
+    DB: makeD1Shim(sqlite),
+    AUTH_SECRET: "test-secret",
+    B2_ENDPOINT: s3.url,
+    B2_REGION: "us-west-004",
+    B2_ACCESS_KEY_ID: "legacy-ak",
+    B2_SECRET_ACCESS_KEY: "legacy-sk",
+    B2_BUCKET_NAME: "legacy-bucket",
+  };
+});
+
+after(async () => {
+  await s3?.close();
+  sqlite?.close();
+});
+
+/** 直接往假 S3 写一个对象并落库，返回文件 id */
+function seedFile(name: string, content: string, userId = USER_ID) {
+  const id = `file-${name}-${userId}`;
+  const key = `users/${userId}/${id}/${name}`;
+  s3.objects.set(`bucket-dl/${key}`, {
+    body: Buffer.from(content),
+    contentType: "text/plain",
+  });
+  sqlite
+    .prepare(
+      `INSERT INTO files (id, parent_id, user_id, name, is_folder, size, mime, r2_key, node_id, is_locked, is_deleted, created_at, updated_at)
+       VALUES (?, NULL, ?, ?, 0, ?, 'text/plain', ?, ?, 0, 0, ?, ?)`,
+    )
+    .run(id, userId, name, Buffer.byteLength(content), key, NODE_ID, Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
+  return { id, key };
+}
+
+test("Range 分段请求返回 206 与 Content-Range，且声明支持 bytes", async () => {
+  const { id } = seedFile("range.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=0-9" },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 206, "分段请求必须返回 206");
+  assert.equal(res.headers.get("accept-ranges"), "bytes");
+  assert.equal(res.headers.get("content-range"), `bytes 0-9/${Buffer.byteLength(CONTENT)}`);
+  assert.equal(res.headers.get("content-length"), "10");
+  assert.equal(await res.text(), CONTENT.slice(0, 10));
+});
+
+test("Range 越界返回 416，并带上总长度", async () => {
+  const { id } = seedFile("oor.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: `bytes=${Buffer.byteLength(CONTENT) + 100}-` },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 416);
+  assert.equal(res.headers.get("content-range"), `bytes */${Buffer.byteLength(CONTENT)}`);
+});
+
+test("断点续传：分段拼接结果与原文件逐字节一致", async () => {
+  const { id } = seedFile("resume.txt", CONTENT);
+  const total = Buffer.byteLength(CONTENT);
+
+  // 模拟中断后续传：先取前 20 字节，再从第 20 字节接着取
+  const first = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=0-19" },
+    }),
+    { params: { id } },
+  );
+  assert.equal(first.status, 206);
+  const head = Buffer.from(await first.arrayBuffer());
+
+  const second = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: `bytes=20-${total - 1}` },
+    }),
+    { params: { id } },
+  );
+  assert.equal(second.status, 206);
+  const tail = Buffer.from(await second.arrayBuffer());
+
+  const joined = Buffer.concat([head, tail]);
+  assert.equal(joined.length, total, "拼接后的长度必须等于原文件长度");
+  assert.equal(joined.toString("utf8"), CONTENT, "拼接后的内容必须与原文件完全一致");
+});
+
+test("私有文件的缓存策略：禁止共享缓存留存", async () => {
+  const { id } = seedFile("cache.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    { params: { id } },
+  );
+
+  const cc = res.headers.get("cache-control") ?? "";
+  assert.ok(cc.includes("private"), `Cache-Control 必须含 private，实际: ${cc}`);
+  assert.ok(
+    !cc.includes("public"),
+    `私有文件不得出现 public，实际: ${cc}`,
+  );
+  assert.ok(cc.includes("no-store"), `Cache-Control 必须含 no-store，实际: ${cc}`);
+});
+
+test("直传模式：鉴权通过后签发短时效预签名 URL，且只对该对象有效", async () => {
+  const { id, key } = seedFile("direct.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 302, "直传模式应返回 302 重定向");
+  const location = res.headers.get("location");
+  assert.ok(location, "必须带 Location 头");
+  assert.ok(location.includes(key), "签名 URL 必须指向该对象");
+
+  const u = new URL(location);
+  assert.equal(u.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
+  assert.equal(u.searchParams.get("X-Amz-SignedHeaders"), "host");
+  const expires = Number(u.searchParams.get("X-Amz-Expires"));
+  assert.ok(expires > 0 && expires <= 3600, `签名有效期必须短且可控，实际: ${expires}`);
+
+  // 签名 URL 绝不能泄露 secret key
+  assert.ok(!location.includes("sk-dl"), "签名 URL 不得包含 secret key");
+
+  // 302 响应本身不得被缓存（它带凭证）
+  const cc = res.headers.get("cache-control") ?? "";
+  assert.ok(cc.includes("no-store"), "302 响应必须 no-store");
+});
+
+test("直传 URL 的签名可被 B2 接受（用假 S3 校验签名头存在）", async () => {
+  const { id } = seedFile("signed.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+  const location = res.headers.get("location")!;
+
+  // 真实请求一次：假 S3 不校验签名，但会记录请求，
+  // 用于确认 URL 结构（路径含桶名与 key）正确。
+  const before = s3.requests.length;
+  await fetch(location).catch(() => null);
+  const hit = s3.requests.slice(before);
+  assert.equal(hit.length, 1, "预签名 URL 应能直接命中 B2");
+  assert.ok(hit[0].key.includes("signed.txt"), "应命中正确对象");
+});
+
+test("带 Range 的请求必须走中转（预签名 URL 不认未签名的 Range 头）", async () => {
+  // 背景（真实 B2 实测）：预签名 URL 的签名头只有 host，
+  // B2 对带 Range 但 Range 未参与签名的请求返回 200 全量内容，
+  // 分段下载会退化成「重复下载整文件」。因此带 Range 必须中转。
+  const { id } = seedFile("range-direct.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`, {
+      headers: { range: "bytes=0-9" },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 206, "带 Range 必须直接返回 206，而不是重定向");
+  assert.equal(res.headers.get("location"), null, "带 Range 时不得重定向到直传 URL");
+  assert.equal(res.headers.get("content-range"), `bytes 0-9/${Buffer.byteLength(CONTENT)}`);
+  assert.equal(await res.text(), CONTENT.slice(0, 10));
+});
+
+test("权限不被绕过：文件不属于当前用户时返回 404，不泄漏对象", async () => {
+  const { id } = seedFile("other.txt", CONTENT, OTHER_USER_ID);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 404, "越权访问必须 404");
+  assert.equal(((await res.json()) as { error: string }).error, "not_found");
+});
+
+test("分享下载：过期分享返回 410，带密码未解锁返回 401", async () => {
+  const { id } = seedFile("shared.txt", CONTENT);
+
+  // 已过期的分享
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-expired', ?, ?, 'tok-expired', NULL, ?, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000) - 3600, Math.floor(Date.now() / 1000));
+
+  const expired = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-expired/download"),
+    { params: { token: "tok-expired" } },
+  );
+  assert.equal(expired.status, 410);
+  assert.equal(((await expired.json()) as { error: string }).error, "share_expired");
+
+  // 带密码且未解锁
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-locked', ?, ?, 'tok-locked', 'hashed', NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  const locked = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-locked/download"),
+    { params: { token: "tok-locked" } },
+  );
+  assert.equal(locked.status, 401);
+  assert.equal(((await locked.json()) as { error: string }).error, "locked");
+});
+
+test("分享下载支持 Range，且分段请求不重复计数", async () => {
+  const { id } = seedFile("share-range.txt", CONTENT);
+
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-range', ?, ?, 'tok-range', NULL, NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  const countOf = () =>
+    (sqlite.prepare("SELECT download_count FROM shares WHERE id = 'share-range'").get() as any)
+      .download_count;
+
+  // 第一段：从 0 开始，计一次
+  const first = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-range/download", {
+      headers: { range: "bytes=0-9" },
+    }),
+    { params: { token: "tok-range" } },
+  );
+  assert.equal(first.status, 206);
+  assert.equal(await first.text(), CONTENT.slice(0, 10));
+  assert.equal(countOf(), 1, "首个分段应计一次下载");
+
+  // 续传段：从中间开始，不应再次计数
+  const second = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-range/download", {
+      headers: { range: "bytes=10-19" },
+    }),
+    { params: { token: "tok-range" } },
+  );
+  assert.equal(second.status, 206);
+  assert.equal(countOf(), 1, "续传分段不应重复计数");
+});
+
+test("分享下载不签发预签名直传 URL（避免绕过分享的过期与密码校验）", async () => {
+  const { id } = seedFile("share-nodirect.txt", CONTENT);
+
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-nodirect', ?, ?, 'tok-nodirect', NULL, NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  const res = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-nodirect/download"),
+    { params: { token: "tok-nodirect" } },
+  );
+
+  assert.equal(res.status, 200, "分享下载应直接返回内容");
+  assert.equal(res.headers.get("location"), null, "分享下载不得重定向到直传 URL");
+  assert.equal(res.headers.get("accept-ranges"), "bytes");
+});

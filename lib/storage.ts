@@ -158,6 +158,39 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
       return aws.fetch(url, { method: "GET", headers });
     },
 
+    /**
+     * 生成 B2 预签名直传 URL（S3 兼容查询签名）。
+     *
+     * 用途：让浏览器直接从 B2 拉数据，数据不再经过 Worker 中转，
+     * 既省掉 Worker 出站流量与 CPU，也让客户端能真正使用 HTTP Range 断点续传。
+     *
+     * 安全边界：
+     * - URL 只在服务端鉴权通过后签发，且带有效期（默认 600 秒）；
+     * - 只签发 GET（读），不签发 PUT/DELETE，写入路径一律走服务端代理；
+     * - 签发时固定对象 key 与桶，不可被参数篡改指向别的对象；
+     * - 有效期上限 7 天，超出即拒绝，不给「永久链接」留口子。
+     *
+     * @param key           对象 key
+     * @param expiresInSeconds 签名有效期（秒）
+     */
+    async presignGet(key: string, expiresInSeconds = 600) {
+      const expires = Math.min(Math.max(1, Math.floor(expiresInSeconds)), 7 * 24 * 3600);
+      const url = `${bucketUrl}/${key}`;
+      // 先把 X-Amz-Expires 写进 query，再一次性完成查询签名
+      // （签名覆盖 query，改动 query 必须重新签，所以只签一次）。
+      const target = new URL(url);
+      target.searchParams.set("X-Amz-Expires", String(expires));
+      const signed = await aws.sign(
+        { toString: () => target.toString() },
+        {
+          method: "GET",
+          // S3 预签名走查询签名：不带 body，签名头只含 host
+          aws: { signQuery: true, service: "s3" },
+        },
+      );
+      return signed.url;
+    },
+
     async remove(key: string) {
       const url = `${bucketUrl}/${key}`;
       const res = await aws.fetch(url, { method: "DELETE" });

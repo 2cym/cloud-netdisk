@@ -6,10 +6,23 @@ import { files } from "@/drizzle/schema";
 import { requireApiUser } from "@/lib/authz";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
+import {
+  buildDownloadResponse,
+  parseRangeHeader,
+  rangeNotSatisfiable,
+} from "@/lib/download-response";
 
 /**
  * GET /api/open/download/{id}
- * 流式下载，透传 Range 以便客户端断点续传 / 分段读取。
+ *
+ * 开放 API（API Token 鉴权）：流式下载，透传 Range 以便客户端断点续传 / 分段读取。
+ *
+ * 与 Web 下载口共用同一套响应构造（lib/download-response），
+ * 保证三处下载的 Range / 状态码 / 缓存头语义完全一致。
+ *
+ * 开放 API 的调用方是程序而非浏览器，这里**不签发**预签名直传 URL：
+ * 直传会让调用方拿到一个可长期复用的 B2 凭证，绕过 API Token 的轮换与吊销。
+ * 保持经服务端中转，鉴权始终生效。
  */
 export async function GET(
   req: Request,
@@ -38,28 +51,20 @@ export async function GET(
     if (resp) return resp;
     throw err;
   }
-  const upstream = await storage.getObject(row.r2Key, req.headers.get("range"));
 
+  const range = parseRangeHeader(req.headers.get("range"));
+  const upstream = await storage.getObject(row.r2Key, range);
+
+  if (upstream.status === 416) {
+    return rangeNotSatisfiable(row.size);
+  }
   if (!upstream.ok && upstream.status !== 206) {
     return NextResponse.json({ error: "object_missing" }, { status: 502 });
   }
 
-  const headers = new Headers();
-  headers.set(
-    "Content-Type",
-    row.mime || upstream.headers.get("content-type") || "application/octet-stream",
-  );
-  headers.set("Accept-Ranges", "bytes");
-  headers.set("Last-Modified", (row.updatedAt ?? new Date()).toUTCString());
-  headers.set(
-    "Content-Disposition",
-    `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
-  );
-
-  const len = upstream.headers.get("content-length");
-  if (len) headers.set("Content-Length", len);
-  const cr = upstream.headers.get("content-range");
-  if (cr) headers.set("Content-Range", cr);
-
-  return new Response(upstream.body, { status: upstream.status, headers });
+  return buildDownloadResponse(upstream, {
+    name: row.name,
+    mime: row.mime,
+    lastModified: row.updatedAt ?? null,
+  });
 }

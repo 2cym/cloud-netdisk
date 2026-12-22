@@ -214,9 +214,14 @@ test("切换节点状态后，已上传文件仍从原节点下载（不随节�
   assert.equal(toggle.status, 200);
 
   const before = s3B.requests.length;
-  const res = await downloadRoute.GET(new Request(`http://localhost/api/download/${idA}`), {
-    params: { id: idA },
-  });
+  // proxy=1：走 Worker 中转模式，让断言聚焦「数据来自哪个节点」，
+  // 而不是下载的传输方式（直传/中转由下载专项测试覆盖）。
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idA}?proxy=1`),
+    {
+      params: { id: idA },
+    },
+  );
   assert.equal(res.status, 200);
   assert.equal(await res.text(), "keep-me");
 
@@ -457,9 +462,12 @@ test("nodeId 指向不存在的节点：明确报错，绝不静默回退到环�
   sqlite.prepare("UPDATE files SET node_id = 'ghost-node' WHERE id = ?").run(id);
 
   const beforeLegacy = legacy.requests.length;
-  const res = await downloadRoute.GET(new Request(`http://localhost/api/download/${id}`), {
-    params: { id },
-  });
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    {
+      params: { id },
+    },
+  );
   assert.equal(res.status, 424, "应返回 424 Failed Dependency");
   const body = (await res.json()) as { error: string; nodeId: string };
   assert.equal(body.error, "storage_node_missing");
@@ -498,9 +506,12 @@ test("全部节点停用：新写入明确失败，既有文件仍可读", async
   assert.equal(((await uploadRes.json()) as { error: string }).error, "storage_no_active_node");
 
   // 既有文件仍能下载（停用只影响新上传）
-  const dl = await downloadRoute.GET(new Request(`http://localhost/api/download/${id}`), {
-    params: { id },
-  });
+  const dl = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    {
+      params: { id },
+    },
+  );
   assert.equal(dl.status, 200);
   assert.equal(await dl.text(), "still-readable");
 
@@ -530,9 +541,12 @@ test("历史数据（node_id 为空）仍走环境变量兜底桶", async () => 
     contentType: "text/plain",
   });
 
-  const res = await downloadRoute.GET(new Request(`http://localhost/api/download/${fileId}`), {
-    params: { id: fileId },
-  });
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${fileId}?proxy=1`),
+    {
+      params: { id: fileId },
+    },
+  );
   assert.equal(res.status, 200);
   assert.equal(await res.text(), "old!");
 });
