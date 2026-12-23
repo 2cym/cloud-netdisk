@@ -60,10 +60,18 @@ const TARGETS = [
   { label: "小文件 (~2.6KB)", key: "users/9f8d2046-2dc9-4dfb-95e0-3099597e72a6/ac97a5eb-5aba-43f3-9a90-c4c44f04560d/trae-accounts-2026-12-01.json" },
   { label: "中等文件 (~111KB)", key: "users/9f8d2046-2dc9-4dfb-95e0-3099597e72a6/66799762-8bd5-403f-acdf-41c0d18b1373/GameScaling__.docx" },
   { label: "大文件 (~16MB)", key: "users/37eb2398-923b-4487-9909-a1cd39e16949/7158da76-55a3-4b0c-ba9d-7c494fb8ce17/_.rar" },
-  { label: "超大文件 (~70MB)", key: "users/9f8d2046-2dc9-4dfb-95e0-3099597e72a6/09fdb619-ac7d-42d6-b459-e20fb3fd9c1b/PingFangUI.tahoe.26.4.1.wght.wdth.ttc" },
+  { label: "超大文件 (~70MB)", big: true, key: "users/9f8d2046-2dc9-4dfb-95e0-3099597e72a6/09fdb619-ac7d-42d6-b459-e20fb3fd9c1b/PingFangUI.tahoe.26.4.1.wght.wdth.ttc" },
 ];
 
 const REPEATS = Number(process.env.BENCH_REPEATS || 5);
+/**
+ * 分段 / 续传这两组会成倍放大流量（4 段并发 ≈ 4 倍文件大小），
+ * B2 每天有下载配额，跑满一轮就再也测不了。
+ * 设 BENCH_MAX_BIG=1 可跳过超大文件，控制流量。
+ */
+const SKIP_BIG = process.env.BENCH_MAX_BIG === "1";
+const RANGED_TARGETS = TARGETS.filter((t) => !(SKIP_BIG && t.big));
+const RESUME_TARGETS = TARGETS.filter((t) => !(SKIP_BIG && t.big));
 
 function fmtBytes(n) {
   if (n < 1024) return `${n}B`;
@@ -143,9 +151,12 @@ async function benchRanged(key, mode, parts) {
   const hash = createHash("sha256");
   let got = 0;
   const statuses = [];
+  // 按**分段下标**归位后再按顺序求摘要：
+  // 并发分段的完成顺序不确定，若按完成顺序拼接，摘要每次都不一样，无法用于校验。
+  const bufs = [];
   await Promise.all(
-    ranges.map(async ([start, end]) => {
-      // 中转路径：Worker 用签名请求 B2 的指定分段（Range 头不参与签名）
+    ranges.map(async ([start, end], i) => {
+      // 中转路径：Worker 用签名请求 B2 的指定分段（Range 参与签名）
       // 直传路径：客户端用预签名 URL 直接分段拉取
       let res;
       if (mode === "direct") {
@@ -157,8 +168,8 @@ async function benchRanged(key, mode, parts) {
         );
         res = await fetch(s.url, { headers: { Range: `bytes=${start}-${end}` } });
       } else {
-        // 中转路径：与生产代码一致——Range 必须参与签名，
-        // 否则 B2 会忽略 Range 并返回 200 全量（实测）。
+        // 中转路径：与生产代码一致——Range 参与签名，
+        // 让 Range 与签名严格绑定，上游行为确定可验证。
         res = await aws.fetch(`${ENDPOINT}/${BUCKET}/${key}`, {
           method: "GET",
           headers: { Range: `bytes=${start}-${end}` },
@@ -170,10 +181,11 @@ async function benchRanged(key, mode, parts) {
         throw new Error(`range ${res.status}`);
       }
       const buf = Buffer.from(await res.arrayBuffer());
+      bufs[i] = buf;
       got += buf.length;
-      hash.update(buf);
     }),
   );
+  for (const buf of bufs) hash.update(buf);
   const total = performance.now() - t0;
   return {
     bytes: got,
@@ -197,10 +209,12 @@ async function benchResume(key, mode, cutBytes) {
   // 第一段：取前 cutBytes 字节（模拟已下载部分，计入但模拟丢弃）
   const r1 = await fetchWithRange(key, mode, `bytes=0-${cutBytes - 1}`);
   got += r1.bytes;
+  hash.update(r1.buf);
 
   // 第二段：从 cutBytes 续传到结尾
   const r2 = await fetchWithRange(key, mode, `bytes=${cutBytes}-${totalSize - 1}`);
   got += r2.bytes;
+  hash.update(r2.buf);
 
   const elapsed = performance.now() - t0;
   return {
@@ -278,7 +292,7 @@ for (const t of TARGETS) {
 
 // ---- Range 分段对比（大文件 + 中等文件） ----
 console.log("\n== Range 分段并发 ==");
-for (const t of TARGETS.filter((x) => x.label.includes("中等") || x.label.includes("大文件"))) {
+for (const t of RANGED_TARGETS.filter((x) => x.label.includes("中等") || x.label.includes("大文件"))) {
   for (const mode of ["proxy", "direct"]) {
     const samples = [];
     for (let i = 0; i < 3; i++) {
@@ -317,7 +331,7 @@ for (const t of TARGETS.filter((x) => x.label.includes("中等") || x.label.incl
 
 // ---- 断点续传对比 ----
 console.log("\n== 断点续传（断开后从偏移续传） ==");
-for (const t of TARGETS.filter((x) => x.label.includes("大文件") || x.label.includes("超大"))) {
+for (const t of RESUME_TARGETS.filter((x) => x.label.includes("大文件") || x.label.includes("超大"))) {
   for (const mode of ["proxy", "direct"]) {
     const samples = [];
     for (let i = 0; i < 3; i++) {
