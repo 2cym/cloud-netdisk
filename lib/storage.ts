@@ -138,11 +138,21 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
     async getStream(key: string) {
       const url = `${bucketUrl}/${key}`;
       const res = await aws.fetch(url, { method: "GET" });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        // 保留上游状态码：调用方要区分「对象不存在(404)」与
+        // 「配额触顶(403) / 上游故障(5xx)」，不能一律当成不存在。
+        return {
+          body: null,
+          contentType: "",
+          contentLength: 0,
+          status: res.status,
+        };
+      }
       return {
         body: res.body as ReadableStream,
         contentType: res.headers.get("content-type") || "application/octet-stream",
         contentLength: Number(res.headers.get("content-length") || 0),
+        status: res.status,
       };
     },
 

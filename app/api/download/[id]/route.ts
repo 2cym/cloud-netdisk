@@ -13,6 +13,7 @@ import {
   parseRangeHeader,
   rangeNotSatisfiable,
 } from "@/lib/download-response";
+import { upstreamFailureResponse } from "@/lib/upstream-error";
 
 /**
  * GET /api/download/{id}
@@ -73,12 +74,16 @@ export async function GET(
   // ---- 直传模式：鉴权已通过，签发短时效预签名 URL 让浏览器直连 B2 ----
   //
   // 重要约束：**只有不带 Range 的整段下载才走直传**。
-  // 实测（真实 B2，4 段并发）：预签名 URL 的签名头只有 host，
-  // B2 不认未签名的 Range 头，会对每个分段请求都返回 200 全量内容，
-  // 于是「分段下载」退化成「重复下载整文件」，断点续传也随之失效。
-  // 因此：
-  //   - 带 Range 的请求 → 必须走 Worker 中转（Range 透传，能真正分段）
+  // 实测（真实 B2，第二轮）：Range 必须参与签名（SignedHeaders 含 range）
+  // 才会被真正分段；预签名 URL 的签名头只有 host，带 Range 时 B2
+  // 仍会分段返回 206，但这条路径的签名无法覆盖客户端后续的 Range 头，
+  // 语义不受控。因此：
+  //   - 带 Range 的请求 → 走 Worker 中转（Range 参与签名，行为确定可验证）
   //   - 不带 Range 的请求 → 直传，绕过 Worker 中转，收益最大
+  //
+  // 注：直传路径的**读取错误由 B2 直接返回给浏览器**（B2 自己的报文里
+  // 会写明 "cap exceeded" 等原因），因此只有中转路径需要
+  // upstreamFailureResponse 做错误分类。
   if (!forceProxy && !range) {
     try {
       const signedUrl = await storage.presignGet(row.r2Key, 600, {
@@ -111,7 +116,10 @@ export async function GET(
     return rangeNotSatisfiable(row.size, upstream);
   }
   if (!upstream.ok && upstream.status !== 206) {
-    return NextResponse.json({ error: "object_missing" }, { status: 404 });
+    // 上游拒绝 / 故障 ≠ 文件不存在：
+    // 403（配额触顶）、401（凭据失效）、5xx 等都映射成 5xx，
+    // 只有真正的 404 才回「文件不存在」。
+    return await upstreamFailureResponse(upstream);
   }
 
   // 兜底在 buildRangeAwareResponse 里：上游忽略了 Range（200 + 全量）时，

@@ -11,6 +11,7 @@ import {
   parseRangeHeader,
   rangeNotSatisfiable,
 } from "@/lib/download-response";
+import { upstreamFailureResponse } from "@/lib/upstream-error";
 
 /**
  * GET /api/open/download/{id}
@@ -59,7 +60,8 @@ export async function GET(
     return rangeNotSatisfiable(row.size, upstream);
   }
   if (!upstream.ok && upstream.status !== 206) {
-    return NextResponse.json({ error: "object_missing" }, { status: 502 });
+    // 与主下载口同一套映射：上游拒绝/故障不能报成「文件不存在」
+    return await upstreamFailureResponse(upstream);
   }
 
   // 兜底在 buildRangeAwareResponse 里：上游忽略了 Range（200 + 全量）时，

@@ -674,3 +674,135 @@ test("越界的分享下载请求不计入下载次数", async () => {
     .get() as any).download_count;
   assert.equal(count, 0, "越界请求不该被算作一次下载");
 });
+
+// ---------------------------------------------------------------------------
+// 上游错误映射：对象不存在 ≠ 上游拒绝 / 故障
+//
+// 旧实现把上游任何非 2xx/206 一律映射成 404「文件不存在」。
+// 于是 B2 因为每日配额触顶返回 403（AccessDenied: ... cap exceeded）时，
+// 用户和运维看到的都是「文件没了」——文件其实好好的，只是额度用完，
+// 排障方向被完全带偏。这里锁定新的映射契约。
+// ---------------------------------------------------------------------------
+
+/** 真实 B2 的配额触顶报文（实测原文） */
+const CAP_EXCEEDED_XML =
+  `<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code>` +
+  `<Message>Cannot download file, download bandwidth or transaction (Class B) cap exceeded. ` +
+  `See the Caps & Alerts page to increase your cap.</Message></Error>`;
+
+test("上游 403（配额触顶）返回 503 + upstream_denied，不能报成文件不存在", async () => {
+  const { id } = seedFile("quota.txt", CONTENT);
+  s3.failGet = { status: 403, body: CAP_EXCEEDED_XML };
+
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`),
+      { params: { id } },
+    );
+
+    assert.equal(res.status, 503, "配额触顶是可重试的服务端状态，不该是 404");
+    const body = (await res.json()) as {
+      error: string;
+      reason: string;
+      upstreamStatus: number;
+    };
+    assert.equal(body.error, "upstream_denied");
+    assert.equal(body.reason, "quota_cap_exceeded", "必须能区分配额触顶与其它 403");
+    assert.equal(body.upstreamStatus, 403);
+  } finally {
+    s3.failGet = null;
+  }
+});
+
+test("上游 5xx 返回 502 + upstream_unavailable；上游 404 仍是 object_missing", async () => {
+  const { id } = seedFile("upstream-fail.txt", CONTENT);
+
+  s3.failGet = { status: 503, body: "<Error><Code>InternalError</Code></Error>" };
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`),
+      { params: { id } },
+    );
+    assert.equal(res.status, 502, "上游 5xx 应回 502");
+    assert.equal(((await res.json()) as { error: string }).error, "upstream_unavailable");
+  } finally {
+    s3.failGet = null;
+  }
+
+  s3.failGet = { status: 404, body: "<Error><Code>NoSuchKey</Code></Error>" };
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`),
+      { params: { id } },
+    );
+    assert.equal(res.status, 404, "对象确实不存在时仍应回 404");
+    assert.equal(((await res.json()) as { error: string }).error, "object_missing");
+  } finally {
+    s3.failGet = null;
+  }
+});
+
+test("上游错误响应不得泄露 bucket / key 等内部信息", async () => {
+  const { id, key } = seedFile("leak.txt", CONTENT);
+  s3.failGet = {
+    status: 403,
+    body: `${CAP_EXCEEDED_XML}<Resource>/bucket-dl/${key}</Resource>`,
+  };
+
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`),
+      { params: { id } },
+    );
+    const text = await res.text();
+    assert.ok(!text.includes("bucket-dl"), "响应体不得包含桶名");
+    assert.ok(!text.includes(key), "响应体不得包含对象 key");
+  } finally {
+    s3.failGet = null;
+  }
+});
+
+test("分享口与预览口与主下载口用同一套上游错误映射", async () => {
+  const { id } = seedFile("shared-upstream.txt", CONTENT);
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-upstream', ?, ?, 'tok-upstream', NULL, NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  s3.failGet = { status: 403, body: CAP_EXCEEDED_XML };
+  try {
+    const share = await shareDownloadRoute.GET(
+      new Request("http://localhost/s/tok-upstream/download"),
+      { params: { token: "tok-upstream" } },
+    );
+    assert.equal(share.status, 503, "分享口配额触顶同样不能报文件不存在");
+    assert.equal(((await share.json()) as { error: string }).error, "upstream_denied");
+
+    const preview = (await previewRoute.GET(
+      new Request(`http://localhost/api/preview/${id}`),
+      { params: { id } },
+    ))!;
+    assert.equal(preview.status, 503, "预览口配额触顶同样不能报文件不存在");
+    assert.equal(((await preview.json()) as { error: string }).error, "upstream_denied");
+  } finally {
+    s3.failGet = null;
+  }
+});
+
+test("直传路径不受上游错误注入影响（直传不读取对象，错误由 B2 直接回给浏览器）", async () => {
+  const { id } = seedFile("direct-quota.txt", CONTENT);
+  s3.failGet = { status: 403, body: CAP_EXCEEDED_XML };
+
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}`),
+      { params: { id } },
+    );
+    assert.equal(res.status, 302, "直传仍然签发预签名 URL");
+    assert.ok(res.headers.get("location"), "应带 Location");
+  } finally {
+    s3.failGet = null;
+  }
+});

@@ -9,6 +9,7 @@ import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import { parseRangeHeader } from "@/lib/download-response";
+import { upstreamFailureResponse } from "@/lib/upstream-error";
 
 /**
  * 在线预览：把客户端的 Range 原样转发给 B2，并把 200/206/416 与
@@ -115,10 +116,8 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   }
 
   if (!upstream.ok) {
-    return NextResponse.json(
-      { error: "object_missing" },
-      { status: upstream.status === 404 ? 404 : 502 },
-    );
+    // 与下载口同一套映射：上游拒绝（配额触顶）/故障 ≠ 文件不存在
+    return await upstreamFailureResponse(upstream);
   }
 
   const { type, sandbox } = resolveContentType(row.mime);

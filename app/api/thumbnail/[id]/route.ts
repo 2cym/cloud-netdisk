@@ -8,6 +8,7 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
+import { upstreamFailureResponse } from "@/lib/upstream-error";
 
 /** 缩略图上限 512KB：200×200 JPEG 正常不超过 30KB，留足余量但不接受异常大包 */
 const MAX_THUMB_BYTES = 512 * 1024;
@@ -52,7 +53,9 @@ export async function GET(
   }
   const upstream = await storage.getObject(row.thumbnailKey);
   if (!upstream.ok || !upstream.body) {
-    return NextResponse.json({ error: "not_found" }, { status: 404 });
+    // 缩略图缺失 → 404；上游拒绝（配额触顶）/故障 → 5xx，
+    // 不能一律报「不存在」，否则配额问题会被误判成缩略图没生成。
+    return await upstreamFailureResponse(upstream);
   }
 
   const headers = new Headers();

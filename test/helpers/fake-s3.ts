@@ -34,6 +34,11 @@ export type FakeS3 = {
    * 验证服务端自己裁剪分段的兜底逻辑。
    */
   ignoreRange: boolean;
+  /**
+   * 让后续 GET/HEAD 直接返回指定错误（复刻上游 403 配额触顶 / 5xx 故障）。
+   * null = 正常行为。
+   */
+  failGet: { status: number; body?: string } | null;
   close: () => Promise<void>;
 };
 
@@ -54,7 +59,7 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
   const objects = new Map<string, StoredObject>();
   const requests: FakeS3["requests"] = [];
   const uploads = new Map<string, { bucket: string; key: string; parts: Map<number, Buffer> }>();
-  const flags = { ignoreRange: false };
+  const flags = { ignoreRange: false, failGet: null as { status: number; body?: string } | null };
   let uploadSeq = 0;
 
   const server = http.createServer(async (req, res) => {
@@ -179,6 +184,13 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
 
     // ---- GET 对象（支持 Range） ----
     if (req.method === "GET" || req.method === "HEAD") {
+      // 上游故障注入：模拟「B2 因配额触顶返回 403」或「上游 5xx」。
+      // 必须发生在对象查找之前——真实 B2 拒绝读取时根本不会去看对象。
+      if (flags.failGet) {
+        const { status, body } = flags.failGet;
+        send(status, body ?? "", { "Content-Type": "application/xml" });
+        return;
+      }
       const obj = objects.get(`${bucket}/${key}`);
       if (!obj) {
         send(404, "NoSuchKey");
@@ -230,6 +242,12 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
     },
     set ignoreRange(v: boolean) {
       flags.ignoreRange = v;
+    },
+    get failGet() {
+      return flags.failGet;
+    },
+    set failGet(v: { status: number; body?: string } | null) {
+      flags.failGet = v;
     },
     close: () =>
       new Promise<void>((resolve, reject) =>

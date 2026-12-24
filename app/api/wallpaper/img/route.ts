@@ -5,6 +5,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb, type Env } from "@/lib/db";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
+import { classifyUpstreamFailure } from "@/lib/upstream-error";
 
 /**
  * 按 key 从对应存储节点流式读取壁纸图片。
@@ -38,7 +39,18 @@ export async function GET(req: Request) {
 
     const obj = await storage.getStream(key);
     if (!obj || !obj.body) {
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
+      // 对象不存在 → 404；上游拒绝（配额触顶）/故障 → 5xx，
+      // 不能一律报「不存在」。
+      const failure = classifyUpstreamFailure(obj?.status ?? 404);
+      return NextResponse.json(
+        {
+          error: failure.error,
+          message: failure.message,
+          reason: failure.reason,
+          upstreamStatus: failure.upstreamStatus,
+        },
+        { status: failure.status },
+      );
     }
 
     const headers = new Headers();

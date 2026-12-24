@@ -8,6 +8,7 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
+import { classifyUpstreamFailure } from "@/lib/upstream-error";
 import type { Storage } from "@/lib/storage";
 import { Zip, ZipPassThrough } from "fflate";
 
@@ -177,11 +178,22 @@ export async function GET(
         try {
           upstream = await storage.getObject(entry.key);
         } catch (err) {
+          // 网络异常 / 节点不可达：无法判断对象是否真的存在，
+          // 不能当作「文件缺失」写空条目（那会让用户拿到一个
+          // 看起来正常、实际内容缺失的 zip）。
           console.error(`ZIP 读取对象失败: ${entry.key}`, err);
+          throw new Error(`ZIP 读取对象失败(transport): ${entry.key}`);
         }
 
         if (!upstream || !upstream.ok || !upstream.body) {
-          // 对象缺失时写入空条目，保证压缩包结构完整
+          if (upstream && upstream.status !== 404) {
+            // 上游拒绝 / 故障（例如配额触顶 403）同样不是「文件不存在」，
+            // 写空条目会让用户拿到内容全空的 zip 而毫无察觉。
+            // 这里直接中止整包：客户端会看到下载失败，比静默产出空文件诚实。
+            const failure = classifyUpstreamFailure(upstream.status);
+            throw new Error(`ZIP 读取对象失败(${failure.reason}): ${entry.key}`);
+          }
+          // 对象确实缺失：写入空条目，保证压缩包结构完整
           zEntry.push(new Uint8Array(0), true);
           await drain();
           continue;

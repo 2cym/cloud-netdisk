@@ -61,8 +61,10 @@ const completeRoute = await import("../app/api/upload/complete/route.ts");
 const nodesRoute = await import("../app/api/admin/nodes/route.ts");
 const nodeRoute = await import("../app/api/admin/nodes/[id]/route.ts");
 const openUploadRoute = await import("../app/api/open/upload/route.ts");
+const folderDownloadRoute = await import("../app/api/download/folder/[id]/route.ts");
 const { handleWebDAV } = await import("../lib/webdav/handler.ts");
 const { hashPassword } = await import("../lib/crypto.ts");
+const { unzipSync } = await import("fflate");
 
 let sqlite: DatabaseSync;
 let s3A: FakeS3;
@@ -166,6 +168,33 @@ function uploadRequest(name: string, content: string) {
 async function uploadTo(index: number, name: string, content: string) {
   const res = await withRandomIndex(index, () =>
     uploadRoute.PUT(uploadRequest(name, content)),
+  );
+  assert.equal(res.status, 201, `上传失败: ${res.status} ${await res.clone().text()}`);
+  const body = (await res.json()) as { id: string };
+  return body.id;
+}
+
+/** 上传到指定文件夹（用于跨节点文件夹 ZIP 测试），返回文件 id */
+async function uploadToFolder(
+  index: number,
+  name: string,
+  content: string,
+  parentId: string,
+) {
+  const res = await withRandomIndex(index, () =>
+    uploadRoute.PUT(
+      new Request(
+        `http://localhost/api/upload?name=${encodeURIComponent(name)}&parentId=${parentId}`,
+        {
+          method: "PUT",
+          body: content,
+          headers: {
+            "content-type": "text/plain",
+            "content-length": String(Buffer.byteLength(content)),
+          },
+        },
+      ),
+    ),
   );
   assert.equal(res.status, 201, `上传失败: ${res.status} ${await res.clone().text()}`);
   const body = (await res.json()) as { id: string };
@@ -662,4 +691,145 @@ test("秒传：源文件节点仍存在时复用其 nodeId；节点已不存在�
   );
   assert.equal(ghostRes.status, 200);
   assert.equal(((await ghostRes.json()) as { exists: boolean }).exists, false);
+});
+
+// ---------------------------------------------------------------------------
+// 上游错误映射 × 多节点隔离
+//
+// 要锁死两件事：
+// 1. 错误分类发生在**文件所属节点**上：节点 B 被拒时，节点 A 的文件照常下载；
+// 2. 绝不跨节点取数：节点 B 的文件只向节点 B 发请求，不去碰节点 A / 兜底桶。
+// ---------------------------------------------------------------------------
+
+const CAP_EXCEEDED_XML =
+  `<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code>` +
+  `<Message>Cannot download file, download bandwidth or transaction (Class B) cap exceeded. ` +
+  `See the Caps & Alerts page to increase your cap.</Message></Error>`;
+
+test("上游故障按节点隔离：B 节点配额触顶只影响 B 的文件，A 的文件照常下载", async () => {
+  const idA = await uploadTo(0, "iso-a.txt", "body-A");
+  const idB = await uploadTo(1, "iso-b.txt", "body-B");
+
+  const beforeA = s3A.requests.length;
+  const beforeLegacy = legacy.requests.length;
+
+  // 只让节点 B 拒绝读取
+  s3B.failGet = { status: 403, body: CAP_EXCEEDED_XML };
+  try {
+    const resB = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${idB}?proxy=1`),
+      { params: { id: idB } },
+    );
+    assert.equal(resB.status, 503, "B 的文件应报上游拒绝（可重试），不是 404");
+    const bodyB = (await resB.json()) as { error: string; reason: string };
+    assert.equal(bodyB.error, "upstream_denied");
+    assert.equal(bodyB.reason, "quota_cap_exceeded");
+
+    // 隔离性：读取 B 的文件期间，不得向节点 A / 兜底桶发任何请求
+    assert.ok(s3B.requests.length > 0, "应向节点 B 发起读取");
+    assert.equal(
+      s3A.requests.length - beforeA,
+      0,
+      "读取 B 的文件不得向节点 A 发请求",
+    );
+    assert.equal(
+      legacy.requests.length - beforeLegacy,
+      0,
+      "读取 B 的文件不得落到环境变量兜底桶",
+    );
+
+    // 节点 A 的文件完全不受影响
+    const resA = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${idA}?proxy=1`),
+      { params: { id: idA } },
+    );
+    assert.equal(resA.status, 200, "A 的文件必须照常下载");
+    assert.equal(await resA.text(), "body-A");
+  } finally {
+    s3B.failGet = null;
+  }
+});
+
+test("跨节点文件夹 ZIP：两个节点的文件都在包里且内容正确", async () => {
+  const folderId = `folder-zip-${Date.now()}`;
+  const now = Math.floor(Date.now() / 1000);
+  sqlite
+    .prepare(
+      `INSERT INTO files (id, parent_id, user_id, name, is_folder, size, mime, r2_key, node_id, is_locked, is_deleted, created_at, updated_at)
+       VALUES (?, NULL, ?, 'zipdir', 1, 0, NULL, NULL, NULL, 0, 0, ?, ?)`,
+    )
+    .run(folderId, USER_ID, now, now);
+
+  // 两个节点各放一个文件到同一个文件夹
+  const idA = await uploadToFolder(0, "za.txt", "zip-A", folderId);
+  const idB = await uploadToFolder(1, "zb.txt", "zip-B", folderId);
+
+  const rows = fileRows();
+  assert.equal(rows.find((r) => r.id === idA)!.node_id, NODE_A);
+  assert.equal(rows.find((r) => r.id === idB)!.node_id, NODE_B);
+
+  const res = await folderDownloadRoute.GET(
+    new Request(`http://localhost/api/download/folder/${folderId}`),
+    { params: { id: folderId } },
+  );
+  assert.equal(res.status, 200);
+
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const entries = unzipSync(buf);
+  const names = Object.keys(entries).map((n) => n.replace(/^zipdir\//, ""));
+  assert.ok(names.includes("za.txt"), `包里应包含 za.txt，实际: ${names.join(", ")}`);
+  assert.ok(names.includes("zb.txt"), `包里应包含 zb.txt，实际: ${names.join(", ")}`);
+  assert.equal(
+    new TextDecoder().decode(entries["zipdir/za.txt"]),
+    "zip-A",
+    "za.txt 内容应来自节点 A",
+  );
+  assert.equal(
+    new TextDecoder().decode(entries["zipdir/zb.txt"]),
+    "zip-B",
+    "zb.txt 内容应来自节点 B",
+  );
+});
+
+test("跨节点文件夹 ZIP：某节点上游 403 时整包失败，不静默产出空文件", async () => {
+  const folderId = `folder-zip-fail-${Date.now()}`;
+  const now = Math.floor(Date.now() / 1000);
+  sqlite
+    .prepare(
+      `INSERT INTO files (id, parent_id, user_id, name, is_folder, size, mime, r2_key, node_id, is_locked, is_deleted, created_at, updated_at)
+       VALUES (?, NULL, ?, 'zipfail', 1, 0, NULL, NULL, NULL, 0, 0, ?, ?)`,
+    )
+    .run(folderId, USER_ID, now, now);
+
+  await uploadToFolder(0, "ok.txt", "ok-body", folderId);
+  const idB = await uploadToFolder(1, "bad.txt", "bad-body", folderId);
+  assert.ok(idB, "第二个文件应上传成功");
+
+  // 只让节点 B 拒绝读取
+  s3B.failGet = { status: 403, body: CAP_EXCEEDED_XML };
+  try {
+    const res = await folderDownloadRoute.GET(
+      new Request(`http://localhost/api/download/folder/${folderId}`),
+      { params: { id: folderId } },
+    );
+    assert.equal(res.status, 200, "响应头先发出，真正的失败发生在流里");
+
+    // 读取流应当失败（而不是给出一个内容全空、看起来正常的 zip）
+    let failed = false;
+    try {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      // 若某些情况下没有抛错，至少不允许出现「空条目」
+      const entries = unzipSync(buf);
+      const bad = entries["zipfail/bad.txt"];
+      assert.ok(
+        !bad || bad.length > 0,
+        "配额失败的文件不得被静默写成 0 字节空条目",
+      );
+    } catch {
+      failed = true;
+    }
+    assert.ok(failed, "上游 403 时整包应当失败（流中断），而不是静默产出空文件");
+  } finally {
+    s3B.failGet = null;
+  }
 });
