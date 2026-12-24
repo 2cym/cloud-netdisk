@@ -51,6 +51,7 @@ mock.module("@/lib/auth", {
 const downloadRoute = await import("../app/api/download/[id]/route.ts");
 const shareDownloadRoute = await import("../app/api/s/[token]/download/route.ts");
 const previewRoute = await import("../app/api/preview/[id]/route.ts");
+const openDownloadRoute = await import("../app/api/open/download/[id]/route.ts");
 const { hashPassword } = await import("../lib/crypto.ts");
 
 let sqlite: DatabaseSync;
@@ -804,5 +805,350 @@ test("直传路径不受上游错误注入影响（直传不读取对象，错�
     assert.ok(res.headers.get("location"), "应带 Location");
   } finally {
     s3.failGet = null;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// I-1：版本一致性 —— 转发上游 ETag + 支持 If-Range（不匹配 → 412）
+//
+// 旧行为：响应逐头白名单构造，ETag 被整个丢掉；全仓库没有 If-Range。
+// 于是客户端即使按 HTTP 规范发 `If-Range: "<etag>"` 也无效（实测返回 200 全量），
+// 文件在续传的两次请求之间被覆盖时，两个版本会被拼在一起——
+// 长度正确、内容错误，属于**静默损坏**，用户拿到手才发现文件打不开。
+//
+// 这里锁死的新契约：
+// 1. 中转路径透传上游 ETag（客户端因此拿得到可比对的版本标识）；
+// 2. If-Range 与当前版本一致 → 照常返回分段；
+// 3. If-Range 与当前版本不一致 → 412，且**一个字节都不回传**；
+// 4. 没有 Range 时 If-Range 无意义，必须被忽略。
+// ---------------------------------------------------------------------------
+
+/** 假 S3 返回的 ETag 形态：对象内容的 MD5（与真实 B2 一致） */
+function md5ETag(content: string | Buffer) {
+  return `"${crypto.createHash("md5").update(content).digest("hex")}"`;
+}
+
+test("中转下载透传上游 ETag（客户端据此声明 If-Range）", async () => {
+  const { id } = seedFile("etag.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 200);
+  assert.equal(
+    res.headers.get("etag"),
+    md5ETag(CONTENT),
+    "必须把上游 ETag 透传给客户端，否则客户端无从声明 If-Range",
+  );
+});
+
+test("If-Range 与当前 ETag 一致时照常返回分段", async () => {
+  const { id } = seedFile("ifrange-match.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": md5ETag(CONTENT) },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 206, "条件成立时应正常返回分段");
+  assert.equal(res.headers.get("content-range"), `bytes 10-19/${Buffer.byteLength(CONTENT)}`);
+  assert.equal(await res.text(), CONTENT.slice(10, 20));
+});
+
+test("If-Range 与当前 ETag 不一致时返回 412，且一个字节都不回传", async () => {
+  const { id } = seedFile("ifrange-mismatch.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": '"00000000000000000000000000000000"' },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 412, "版本已经变了，必须让客户端重新下载");
+  assert.equal(await res.text(), "", "412 绝不能回传任何内容，否则会拼出损坏文件");
+  assert.equal(
+    res.headers.get("etag"),
+    md5ETag(CONTENT),
+    "412 必须带上当前 ETag，客户端据此知道该从头再来",
+  );
+});
+
+test("If-Range 用弱 ETag 时永不成立（If-Range 是强比较）→ 412", async () => {
+  const { id } = seedFile("ifrange-weak.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": `W/${md5ETag(CONTENT)}` },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 412, "弱标签永远不匹配");
+  assert.equal(await res.text(), "");
+});
+
+test("If-Range 的日期形式：不早于 Last-Modified 成立，早于则 412", async () => {
+  const { id } = seedFile("ifrange-date.txt", CONTENT);
+
+  const first = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    { params: { id } },
+  );
+  const lastModified = first.headers.get("last-modified");
+  assert.ok(lastModified, "响应必须带 Last-Modified，客户端才有日期形式的条件可用");
+
+  // 日期恰好等于 Last-Modified：按 RFC「不早于」→ 成立
+  const ok = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": lastModified },
+    }),
+    { params: { id } },
+  );
+  assert.equal(ok.status, 206, "日期不早于 Last-Modified 时条件成立");
+  assert.equal(await ok.text(), CONTENT.slice(10, 20));
+
+  // 日期早于 Last-Modified → 条件不成立
+  const older = new Date(Date.parse(lastModified) - 60_000).toUTCString();
+  const stale = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": older },
+    }),
+    { params: { id } },
+  );
+  assert.equal(stale.status, 412, "早于 Last-Modified 说明客户端那份已经过期");
+  assert.equal(await stale.text(), "");
+});
+
+test("If-Range 的值非法时按 RFC 忽略，不能误伤正常续传", async () => {
+  const { id } = seedFile("ifrange-garbage.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": "not-a-validator" },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 206, "无法解析的条件应被忽略，而不是打成 412");
+  assert.equal(await res.text(), CONTENT.slice(10, 20));
+});
+
+test("没有 Range 时 If-Range 无意义，必须被忽略（不误报 412）", async () => {
+  const { id } = seedFile("ifrange-norange.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { "if-range": '"00000000000000000000000000000000"' },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 200, "没有 Range 就谈不上续传，If-Range 应被忽略");
+  assert.equal(await res.text(), CONTENT);
+});
+
+test("上游 403 不能被 412 掩盖（错误分类优先于 If-Range 判定）", async () => {
+  const { id } = seedFile("ifrange-quota.txt", CONTENT);
+  s3.failGet = { status: 403, body: CAP_EXCEEDED_XML };
+
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`, {
+        headers: { range: "bytes=10-19", "if-range": '"stale-etag"' },
+      }),
+      { params: { id } },
+    );
+    assert.equal(res.status, 503, "配额触顶必须报 503，不能报成 412");
+    const body = (await res.json()) as { error: string; reason: string };
+    assert.equal(body.error, "upstream_denied");
+    assert.equal(body.reason, "quota_cap_exceeded");
+  } finally {
+    s3.failGet = null;
+  }
+});
+
+test("分享口、预览口、开放 API 口执行同一套 If-Range 校验", async () => {
+  const { id } = seedFile("ifrange-multi-endpoint.txt", CONTENT);
+
+  sqlite
+    .prepare(
+      `INSERT INTO shares (id, file_id, user_id, token, password, expires_at, download_count, created_at)
+       VALUES ('share-ifrange', ?, ?, 'tok-ifrange', NULL, NULL, 0, ?)`,
+    )
+    .run(id, USER_ID, Math.floor(Date.now() / 1000));
+
+  const stale = { range: "bytes=10-19", "if-range": '"00000000000000000000000000000000"' };
+
+  const share = await shareDownloadRoute.GET(
+    new Request("http://localhost/s/tok-ifrange/download", { headers: stale }),
+    { params: { token: "tok-ifrange" } },
+  );
+  assert.equal(share.status, 412, "分享口也要挡住过期续传");
+  assert.equal(await share.text(), "");
+
+  const preview = (await previewRoute.GET(
+    new Request(`http://localhost/api/preview/${id}`, { headers: stale }),
+    { params: { id } },
+  ))!;
+  assert.equal(preview.status, 412, "预览口也要挡住过期续传");
+  assert.equal(await preview.text(), "");
+
+  const open = await openDownloadRoute.GET(
+    new Request(`http://localhost/api/open/download/${id}`, {
+      headers: { ...stale, authorization: "Bearer sk_dl_token" },
+    }),
+    { params: { id } },
+  );
+  assert.equal(open.status, 412, "开放 API 口也要挡住过期续传");
+  assert.equal(await open.text(), "");
+});
+
+test("预览口透传 ETag 与 Last-Modified（客户端据此做条件请求）", async () => {
+  const { id } = seedFile("preview-etag.txt", CONTENT);
+
+  const res = (await previewRoute.GET(
+    new Request(`http://localhost/api/preview/${id}`),
+    { params: { id } },
+  ))!;
+
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("etag"), md5ETag(CONTENT));
+  assert.ok(res.headers.get("last-modified"), "预览必须声明 Last-Modified");
+});
+
+// ---------------------------------------------------------------------------
+// I-3：假 S3 语义修正后锁死的行为
+//
+// 修正前的假 S3 有三处与真实 B2 不一致，会把错误期望写进用例：
+//   1. 后缀区间 `bytes=-N` 被当成「开头 N 字节」（标准语义是**最后 N 字节**）；
+//   2. 越界 Range 返回 416（真实 B2 返回 200 全量，416 必须由服务端合成）；
+//   3. 不返回 ETag / Last-Modified，也不支持 response-content-* 覆盖。
+// ---------------------------------------------------------------------------
+
+test("后缀区间 bytes=-N 返回文件的最后 N 字节", async () => {
+  const { id } = seedFile("suffix.txt", CONTENT);
+  const total = Buffer.byteLength(CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=-10" },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 206);
+  assert.equal(
+    res.headers.get("content-range"),
+    `bytes ${total - 10}-${total - 1}/${total}`,
+    "后缀区间必须是文件的最后 10 字节",
+  );
+  assert.equal(await res.text(), CONTENT.slice(-10));
+});
+
+test("越界 Range 由服务端合成 416（上游对越界返回 200 全量，不会给 416）", async () => {
+  const { id } = seedFile("oor-synth.txt", CONTENT);
+  const total = Buffer.byteLength(CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: `bytes=${total + 100}-` },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 416, "必须由服务端合成 416，而不是把全量内容当分段回传");
+  assert.equal(res.headers.get("content-range"), `bytes */${total}`);
+  assert.equal(await res.text(), "", "416 不得回传内容");
+});
+
+test("直传 URL 的响应头覆盖参数端到端生效（B2 侧真的带上覆盖值）", async () => {
+  const { id, key } = seedFile("override.txt", CONTENT);
+
+  // 让对象自身的类型与 DB 里的 mime 不同：
+  // 只有覆盖真的生效，客户端拿到的才是 DB 里的那个类型
+  s3.objects.set(`bucket-dl/${key}`, {
+    body: Buffer.from(CONTENT),
+    contentType: "application/json",
+  });
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+  assert.equal(res.status, 302);
+
+  // 真的按这个 URL 去取一次，验证 B2 侧按 query 覆盖了响应头
+  const upstream = await fetch(res.headers.get("location")!);
+  assert.equal(upstream.status, 200);
+
+  const disp = upstream.headers.get("content-disposition");
+  assert.ok(disp, "B2 必须按 response-content-disposition 覆盖");
+  assert.ok(disp.includes("filename*=UTF-8''"), `必须带 RFC 5987 文件名，实际: ${disp}`);
+  assert.equal(
+    upstream.headers.get("content-type"),
+    "text/plain",
+    "B2 必须按 response-content-type 覆盖成 DB 里的类型",
+  );
+});
+
+test("上游 body 提前结束时，分段必须报错中断（不能静默给出半截数据）", async () => {
+  const { buildRangeResponseFromFullBody } = await import("../lib/download-response.ts");
+
+  // 合成一个「Content-Length 声称 72、实际只有 5 字节」的上游
+  const upstream = new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("01234"));
+        controller.close();
+      },
+    }),
+    { status: 200, headers: { "content-length": String(Buffer.byteLength(CONTENT)) } },
+  );
+
+  const res = await buildRangeResponseFromFullBody(upstream, "bytes=10-19", 72, {
+    name: "truncated.txt",
+    mime: "text/plain",
+  });
+  assert.ok(res, "应当构造出分段响应");
+
+  await assert.rejects(
+    async () => {
+      await res!.text();
+    },
+    /上游响应提前结束/,
+    "上游 body 提前结束时必须报错，绝不能把半截分段当成完整分段",
+  );
+});
+
+test("上游 body 提前结束（端到端）：客户端拿到的不是半截内容", async () => {
+  const { id } = seedFile("truncated-e2e.txt", CONTENT);
+
+  // 上游忽略 Range → 服务端自己裁剪；此时 body 提前结束必须中断
+  s3.ignoreRange = true;
+  s3.truncateTo = 5;
+  try {
+    const res = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`, {
+        headers: { range: "bytes=10-19" },
+      }),
+      { params: { id } },
+    );
+    assert.equal(res.status, 206);
+
+    let failed = false;
+    try {
+      await res.text();
+    } catch {
+      failed = true;
+    }
+    assert.ok(failed, "上游 body 提前结束时必须报错中断，不能静默给出半截分段");
+  } finally {
+    s3.ignoreRange = false;
+    s3.truncateTo = null;
   }
 });

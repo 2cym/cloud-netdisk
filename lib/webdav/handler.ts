@@ -3,7 +3,7 @@ import { files, webdavLocks, type FileRow } from "@/drizzle/schema";
 import { getDb, type Db, type Env } from "@/lib/db";
 import { checkQuota } from "@/lib/quota";
 import { storageKey } from "@/lib/storage";
-import { parseRangeHeader } from "@/lib/download-response";
+import { checkIfRange, parseRangeHeader } from "@/lib/download-response";
 import { getStorageForNode, pickStorageForWrite, storageNodeErrorPayload } from "@/lib/storage-nodes";
 import { collectSubtree } from "@/lib/file-tree";
 import { authenticateDav, unauthorized, type DavUser } from "./auth";
@@ -218,9 +218,14 @@ async function onGet(
     parseRangeHeader(req.headers.get("range")),
   );
 
-  if (!upstream.ok && upstream.status !== 206) {
+  if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     return text(502, "Bad Gateway");
   }
+
+  // If-Range 前置条件：客户端续传的那份已经过期 → 412。
+  // 与三处下载入口同一口径：宁可不放行分段，也不拼出损坏的文件。
+  const precondition = checkIfRange(req, upstream, node.updatedAt ?? null);
+  if (precondition) return precondition;
 
   const headers = new Headers();
   headers.set(
@@ -230,6 +235,9 @@ async function onGet(
   headers.set("Last-Modified", httpDate(node.updatedAt));
   headers.set("Accept-Ranges", "bytes");
   headers.set("Cache-Control", "no-store");
+  // 透传上游 ETag：WebDAV 客户端据此做条件请求 / If-Range
+  const etag = upstream.headers.get("etag");
+  if (etag) headers.set("ETag", etag);
 
   const len = upstream.headers.get("content-length");
   if (len) headers.set("Content-Length", len);

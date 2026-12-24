@@ -58,6 +58,8 @@ export async function GET(req: Request) {
       "Content-Type",
       obj.contentType || "application/octet-stream",
     );
+    // 透传上游 ETag：壁纸可被同 key 覆盖，客户端据此判断缓存是否过期
+    if (obj.etag) headers.set("ETag", obj.etag);
     // 壁纸不变，缓存一天
     headers.set("Cache-Control", "public, max-age=86400");
     return new Response(obj.body as ReadableStream, { headers });

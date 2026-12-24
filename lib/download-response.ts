@@ -129,6 +129,12 @@ function commonDownloadHeaders(opts: DownloadHeaderOptions, upstream?: Response 
   // 声明支持 Range，客户端据此决定是否分段下载 / 断点续传
   headers.set("Accept-Ranges", "bytes");
 
+  // 透传上游 ETag（真实 B2 返回 MD5 形态的 ETag）。
+  // 客户端拿到它才能在续传时用 If-Range 声明「我要续的是这个版本」，
+  // 服务端据此发现对象已被覆盖并回 412，避免拼出损坏的文件。
+  const etag = upstream?.headers.get("etag");
+  if (etag) headers.set("ETag", etag);
+
   // 私有资源：只允许浏览器自己缓存，禁止任何共享缓存存储
   headers.set("Cache-Control", "private, no-store");
   headers.set("X-Content-Type-Options", "nosniff");
@@ -137,6 +143,121 @@ function commonDownloadHeaders(opts: DownloadHeaderOptions, upstream?: Response 
     headers.set("Last-Modified", opts.lastModified.toUTCString());
   }
   return headers;
+}
+
+/**
+ * 归一化 ETag：去掉引号，便于比较。
+ *
+ * **弱标签（`W/"..."`）返回 null**：RFC 9110 的 If-Range 用的是**强比较**，
+ * 弱标签永远不匹配。
+ */
+export function normalizeETag(etag: string | null | undefined): string | null {
+  if (!etag) return null;
+  let v = etag.trim();
+  if (/^W\//i.test(v)) return null;
+  if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+  return v || null;
+}
+
+/**
+ * 判断 `If-Range` 条件是否成立（RFC 9110 §13.1.5）。
+ *
+ * - **实体标签形式**（`"abc"`）：必须与当前表示的 ETag **强比较**相等；
+ *   弱标签（`W/"..."`）永不匹配 → mismatch。
+ * - **HTTP-date 形式**：日期不早于 Last-Modified 时成立。
+ *
+ * 贯穿全函数的判据只有一条：
+ * **客户端声明了 If-Range，我们就必须能证明它手里那份仍然是最新的；
+ * 证明不了，就不放行分段内容。**
+ * 否则会把「旧版本的前半段」和「新版本的后半段」拼成一个长度对、
+ * 内容错的文件——这正是本次要消灭的静默损坏。
+ *
+ * 返回：
+ * - `absent`   —— 没有 If-Range，或 If-Range 的值非法（RFC 要求忽略
+ *   无法解析的条件），不参与判断；
+ * - `match`    —— 条件成立，可以正常返回分段；
+ * - `mismatch` —— 条件不成立（或无从比较）：**必须回 412**。
+ */
+export function evaluateIfRange(
+  ifRange: string | null | undefined,
+  current: { etag?: string | null; lastModified?: Date | null },
+): "absent" | "match" | "mismatch" {
+  const raw = ifRange?.trim();
+  if (!raw) return "absent";
+
+  const looksLikeEtag = raw.startsWith('"') || /^W\//i.test(raw);
+  if (looksLikeEtag) {
+    const wanted = normalizeETag(raw);
+    // 弱标签：If-Range 用的是强比较，弱标签永不成立。
+    if (!wanted) return "mismatch";
+    const have = normalizeETag(current.etag);
+    // 服务端拿不到当前 ETag → 无从证明客户端那份仍然有效，
+    // 按「条件不成立」处理，绝不冒险放行分段。
+    if (!have) return "mismatch";
+    return wanted === have ? "match" : "mismatch";
+  }
+
+  const when = Date.parse(raw);
+  // 非法日期：RFC 要求「必须忽略无法解析的条件」，当没有 If-Range 处理。
+  // 这属于客户端发错了头，不是版本冲突，回 412 会误导排查方向。
+  if (Number.isNaN(when)) return "absent";
+  if (!current.lastModified) return "mismatch";
+  const modified = current.lastModified.getTime();
+  // RFC 9110：If-Range 的日期**不早于** Last-Modified 时条件成立
+  return when >= modified ? "match" : "mismatch";
+}
+
+/**
+ * 构造 412 响应（If-Range 条件不成立）。
+ *
+ * 带上当前 ETag，客户端据此知道该重新从零下载。
+ * 响应体为空：上游内容一律丢弃，一个字节都不许漏给客户端。
+ */
+export function rangePreconditionFailed(upstream?: Response | null): Response {
+  const headers = new Headers({
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  const etag = upstream?.headers.get("etag");
+  if (etag) headers.set("ETag", etag);
+  return new Response(null, { status: 412, headers });
+}
+
+/**
+ * If-Range 条件校验（各下载出口共用）。
+ *
+ * 场景：客户端下载到一半断线，续传时带上
+ * `Range: bytes=N-` + `If-Range: "<上次拿到的 ETag>"`。
+ * 若期间对象被覆盖（同名写、秒传共享 key、缩略图固定 key…），
+ * ETag 变了 —— 这时**必须**回 412 让客户端重新下载，
+ * 绝不能把两个版本拼在一起（那样得到的是一个「下载成功但打不开」的文件）。
+ *
+ * 实现要点：**不发额外的 HEAD**。同一次 Range GET 的上游响应里
+ * 就带着当前 ETag，拿它和客户端的 If-Range 比对即可——
+ * 多打一次 HEAD 只会多烧一次 B2 Class B 事务（免费档每天只有 2,500 次）。
+ *
+ * @param lastModified 本次响应对外声明的 Last-Modified（DB 的 updated_at），
+ *                     用于 If-Range 的 HTTP-date 形式比较。
+ * @returns null 表示条件成立（继续正常返回）；否则是 412 响应。
+ */
+export function checkIfRange(
+  req: Request,
+  upstream: Response | null | undefined,
+  lastModified?: Date | null,
+): Response | null {
+  // 没有 Range 时 If-Range 无意义（RFC 9110 §13.1.5）
+  if (!req.headers.get("range")) return null;
+
+  const verdict = evaluateIfRange(req.headers.get("if-range"), {
+    etag: upstream?.headers.get("etag"),
+    lastModified,
+  });
+  if (verdict !== "mismatch") return null;
+
+  // 条件不成立：上游内容一律丢弃，绝不能漏给客户端
+  upstream?.body?.cancel().catch(() => {});
+  return rangePreconditionFailed(upstream);
 }
 
 /**

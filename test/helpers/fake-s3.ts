@@ -13,6 +13,8 @@ import type { AddressInfo } from "node:net";
 export type StoredObject = {
   body: Buffer;
   contentType: string;
+  /** 对象的最后修改时间（用于 Last-Modified 头） */
+  lastModified?: Date;
 };
 
 export type FakeS3 = {
@@ -39,6 +41,11 @@ export type FakeS3 = {
    * null = 正常行为。
    */
   failGet: { status: number; body?: string } | null;
+  /**
+   * 只写回前 N 个字节，但 Content-Length 仍声称完整长度。
+   * 用于复刻「上游 body 提前结束」，验证服务端不会把半截分段当成完整分段发给客户端。
+   */
+  truncateTo: number | null;
   close: () => Promise<void>;
 };
 
@@ -55,11 +62,18 @@ function md5(buf: Buffer) {
   return crypto.createHash("md5").update(buf).digest("hex");
 }
 
+/** 对象未指定 lastModified 时的默认值（固定值，便于断言） */
+const DEFAULT_MTIME = new Date("2026-01-01T00:00:00.000Z");
+
 export async function startFakeS3(label: string): Promise<FakeS3> {
   const objects = new Map<string, StoredObject>();
   const requests: FakeS3["requests"] = [];
   const uploads = new Map<string, { bucket: string; key: string; parts: Map<number, Buffer> }>();
-  const flags = { ignoreRange: false, failGet: null as { status: number; body?: string } | null };
+  const flags = {
+    ignoreRange: false,
+    failGet: null as { status: number; body?: string } | null,
+    truncateTo: null as number | null,
+  };
   let uploadSeq = 0;
 
   const server = http.createServer(async (req, res) => {
@@ -90,9 +104,38 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
     });
 
     const send = (status: number, body?: string | Buffer, headers: Record<string, string> = {}) => {
+      const socket = res.socket;
       res.writeHead(status, headers);
-      res.end(body ?? "");
+      if (body === undefined) {
+        // HEAD：声明 Content-Length 但没有 body，这是合法的，不能断链
+        res.end();
+        return;
+      }
+      const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+      if (buf.length === 0) {
+        res.end();
+        return;
+      }
+      res.write(buf, () => {
+        // 声明的长度大于实际写出的字节数 = 复刻「上游连接中断 / 响应被截断」。
+        // 必须主动断开连接：否则客户端会一直等剩下的字节，
+        // 直到服务器的 keep-alive 超时（默认 5 秒）才报错。
+        const declared = Number(headers["Content-Length"] ?? NaN);
+        if (Number.isFinite(declared) && declared > buf.length) {
+          socket?.destroy();
+        } else {
+          res.end();
+        }
+      });
     };
+
+    /**
+     * 响应体（可注入「提前结束」）。
+     * Content-Length 仍声称完整长度，body 却只写一部分——
+     * 用来复刻上游连接中断/截断，验证服务端不会把半截分段当成完整分段。
+     */
+    const bodyToSend = (buf: Buffer): Buffer =>
+      flags.truncateTo === null ? buf : buf.subarray(0, flags.truncateTo);
 
     // ---- 分片上传：初始化 ----
     if (req.method === "POST" && url.searchParams.has("uploads")) {
@@ -197,26 +240,56 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
         return;
       }
       const range = rangeHonored ? rangeRequested : "";
+      const total = obj.body.length;
       const headers: Record<string, string> = {
         "Content-Type": obj.contentType,
         "Accept-Ranges": "bytes",
+        // 真实 B2 会返回 ETag（MD5 形态）与 Last-Modified。
+        // 客户端据此用 If-Range 判断「对象是不是已经换了版本」。
+        ETag: `"${md5(obj.body)}"`,
+        "Last-Modified": (obj.lastModified ?? DEFAULT_MTIME).toUTCString(),
       };
+      // 响应头覆盖参数：直传 URL 里带的 response-content-*，
+      // 真实 B2 会按 query 覆盖响应头（实测生效）。
+      const contentDisposition = url.searchParams.get("response-content-disposition");
+      if (contentDisposition) headers["Content-Disposition"] = contentDisposition;
+      const contentType = url.searchParams.get("response-content-type");
+      if (contentType) headers["Content-Type"] = contentType;
+
       if (range) {
         const m = /bytes=(\d*)-(\d*)/.exec(range);
-        const start = m && m[1] ? Number(m[1]) : 0;
-        const end = m && m[2] ? Number(m[2]) : obj.body.length - 1;
-        if (start >= obj.body.length) {
-          send(416, "", { "Content-Range": `bytes */${obj.body.length}` });
+        const startRaw = m?.[1] ?? "";
+        const endRaw = m?.[2] ?? "";
+        let start: number;
+        let end: number;
+        if (startRaw === "") {
+          // 后缀区间 bytes=-N：文件的**最后 N 字节**（标准语义）。
+          // 早期实现把它当成「开头 N 字节」，会把错误期望写进用例。
+          const n = Number(endRaw);
+          start = Math.max(0, total - (Number.isFinite(n) ? n : 0));
+          end = total - 1;
+        } else {
+          start = Number(startRaw);
+          end = endRaw === "" ? total - 1 : Number(endRaw);
+        }
+
+        if (start >= total) {
+          // 越界：**真实 B2 返回 200 + 全量内容**（不是 416）。
+          // 416 必须由服务端自己合成——这条路径曾经零覆盖。
+          headers["Content-Length"] = String(total);
+          send(200, req.method === "HEAD" ? undefined : bodyToSend(obj.body), headers);
           return;
         }
+
+        end = Math.min(end, total - 1);
         const slice = obj.body.subarray(start, end + 1);
         headers["Content-Length"] = String(slice.length);
-        headers["Content-Range"] = `bytes ${start}-${end}/${obj.body.length}`;
+        headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
         send(206, req.method === "HEAD" ? undefined : slice, headers);
         return;
       }
-      headers["Content-Length"] = String(obj.body.length);
-      send(200, req.method === "HEAD" ? undefined : obj.body, headers);
+      headers["Content-Length"] = String(total);
+      send(200, req.method === "HEAD" ? undefined : bodyToSend(obj.body), headers);
       return;
     }
 
@@ -248,6 +321,12 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
     },
     set failGet(v: { status: number; body?: string } | null) {
       flags.failGet = v;
+    },
+    get truncateTo() {
+      return flags.truncateTo;
+    },
+    set truncateTo(v: number | null) {
+      flags.truncateTo = v;
     },
     close: () =>
       new Promise<void>((resolve, reject) =>

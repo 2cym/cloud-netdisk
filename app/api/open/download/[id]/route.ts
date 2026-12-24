@@ -8,6 +8,7 @@ import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
   buildRangeAwareResponse,
+  checkIfRange,
   parseRangeHeader,
   rangeNotSatisfiable,
 } from "@/lib/download-response";
@@ -56,12 +57,17 @@ export async function GET(
   const range = parseRangeHeader(req.headers.get("range"));
   const upstream = await storage.getObject(row.r2Key, range);
 
-  if (upstream.status === 416) {
-    return rangeNotSatisfiable(row.size, upstream);
-  }
-  if (!upstream.ok && upstream.status !== 206) {
+  if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     // 与主下载口同一套映射：上游拒绝/故障不能报成「文件不存在」
     return await upstreamFailureResponse(upstream);
+  }
+
+  // If-Range 前置条件：调用方续传的那份已经过期 → 412
+  const precondition = checkIfRange(req, upstream, row.updatedAt ?? null);
+  if (precondition) return precondition;
+
+  if (upstream.status === 416) {
+    return rangeNotSatisfiable(row.size, upstream);
   }
 
   // 兜底在 buildRangeAwareResponse 里：上游忽略了 Range（200 + 全量）时，

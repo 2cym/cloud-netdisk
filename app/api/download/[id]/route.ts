@@ -9,6 +9,7 @@ import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
   buildRangeAwareResponse,
+  checkIfRange,
   contentDisposition,
   parseRangeHeader,
   rangeNotSatisfiable,
@@ -112,14 +113,21 @@ export async function GET(
   // ---- 中转模式：Range 透传 + 流式回吐 ----
   const upstream = await storage.getObject(row.r2Key, range);
 
-  if (upstream.status === 416) {
-    return rangeNotSatisfiable(row.size, upstream);
-  }
-  if (!upstream.ok && upstream.status !== 206) {
+  // 上游错误优先：配额触顶(403)/凭据失效(401)/对象缺失(404) 不能被 412 掩盖
+  if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     // 上游拒绝 / 故障 ≠ 文件不存在：
     // 403（配额触顶）、401（凭据失效）、5xx 等都映射成 5xx，
     // 只有真正的 404 才回「文件不存在」。
     return await upstreamFailureResponse(upstream);
+  }
+
+  // If-Range 前置条件：客户端声明的「我手上那份」已经不是当前版本 → 412。
+  // 必须在错误分类之后判断，否则上游 403 会被误报成 412（排障方向全错）。
+  const precondition = checkIfRange(req, upstream, row.updatedAt ?? null);
+  if (precondition) return precondition;
+
+  if (upstream.status === 416) {
+    return rangeNotSatisfiable(row.size, upstream);
   }
 
   // 兜底在 buildRangeAwareResponse 里：上游忽略了 Range（200 + 全量）时，

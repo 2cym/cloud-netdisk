@@ -8,7 +8,7 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
-import { parseRangeHeader } from "@/lib/download-response";
+import { checkIfRange, parseRangeHeader } from "@/lib/download-response";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
 
 /**
@@ -105,6 +105,15 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
     return NextResponse.json({ error: "upstream_error" }, { status: 502 });
   }
 
+  if (!upstream.ok && upstream.status !== 416) {
+    // 与下载口同一套映射：上游拒绝（配额触顶）/故障 ≠ 文件不存在
+    return await upstreamFailureResponse(upstream);
+  }
+
+  // If-Range 前置条件：媒体续传（拖动进度条）时发现版本已变 → 412
+  const precondition = checkIfRange(req, upstream, row.updatedAt ?? null);
+  if (precondition) return precondition;
+
   // 非法/越界 Range：按 S3 语义回 416，并带上总长度
   if (upstream.status === 416) {
     const headers = new Headers({
@@ -113,11 +122,6 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
       "Cache-Control": "private, no-store",
     });
     return new Response(null, { status: 416, headers });
-  }
-
-  if (!upstream.ok) {
-    // 与下载口同一套映射：上游拒绝（配额触顶）/故障 ≠ 文件不存在
-    return await upstreamFailureResponse(upstream);
   }
 
   const { type, sandbox } = resolveContentType(row.mime);
@@ -145,6 +149,13 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   if (len) headers.set("Content-Length", len);
   const cr = upstream.headers.get("content-range");
   if (cr) headers.set("Content-Range", cr);
+  // 透传上游 ETag：客户端据此声明 If-Range，服务端才能发现
+  // 「续传期间对象被覆盖」并回 412（否则会拼出损坏的文件）。
+  const etag = upstream.headers.get("etag");
+  if (etag) headers.set("ETag", etag);
+  // Last-Modified 与 If-Range 的日期形式配套：对外声明什么，
+  // 校验时就拿什么比（DB 的 updated_at）。
+  if (row.updatedAt) headers.set("Last-Modified", row.updatedAt.toUTCString());
 
   // 流式透传：直接把上游 ReadableStream 交给运行时，零拷贝、零聚合
   return new Response(withBody ? (upstream.body as ReadableStream) : null, {

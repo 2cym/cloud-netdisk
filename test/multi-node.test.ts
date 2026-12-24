@@ -13,6 +13,7 @@
 import { test, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -832,4 +833,213 @@ test("跨节点文件夹 ZIP：某节点上游 403 时整包失败，不静默�
   } finally {
     s3B.failGet = null;
   }
+});
+
+// ---------------------------------------------------------------------------
+// 版本一致性（ETag / If-Range）× 多节点隔离
+//
+// 用户的要求是「多节点要没有 BUG」。版本校验最容易在这里出事：
+// ETag 是**每个节点各自**的版本标识，一旦读取时拿错节点 / 拿错桶，
+// 就会出现「拿 A 的 ETag 去校验 B 的文件」这种静默放行，
+// 或者「本来该 412 却返回了 206」，客户端把两个版本拼在一起。
+//
+// 这里锁死三件事：
+// 1. ETag 必须来自**文件所属节点**，请求也只打到那个节点；
+// 2. 对象在所属节点上被覆盖后，旧 ETag 的续传必须 412；
+// 3. 别的节点的 ETag 不能用来续传本节点的文件（跨节点绝不混淆）。
+// ---------------------------------------------------------------------------
+
+/** 取某个节点上属于某文件的真实对象 key（bucket/key） */
+function objectKeyOn(s3: FakeS3, r2Key: string) {
+  const hit = objectKeys(s3).find((k) => k.endsWith(r2Key));
+  assert.ok(hit, `对象应存在于该节点的桶里: ${r2Key}`);
+  return hit;
+}
+
+test("ETag 来自文件所属节点，且读取不跨节点", async () => {
+  const idA = await uploadTo(0, "etag-a.txt", "etag-body-A");
+  const row = fileRows().find((r) => r.id === idA)!;
+  assert.equal(row.node_id, NODE_A);
+
+  const beforeB = s3B.requests.length;
+  const beforeLegacy = legacy.requests.length;
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idA}?proxy=1`),
+    { params: { id: idA } },
+  );
+  assert.equal(res.status, 200);
+
+  const etag = res.headers.get("etag");
+  assert.ok(etag, "下载响应必须透传上游 ETag");
+  await res.text();
+
+  // 节点 A 上的对象 ETag 必须等于该对象内容的 MD5
+  const obj = s3A.objects.get(objectKeyOn(s3A, row.r2_key))!;
+  const expected = `"${crypto.createHash("md5").update(obj.body).digest("hex")}"`;
+  assert.equal(etag, expected, "ETag 必须来自文件所属节点的那个对象");
+
+  assert.equal(s3B.requests.length - beforeB, 0, "读取 A 的文件不得向节点 B 发请求");
+  assert.equal(legacy.requests.length - beforeLegacy, 0, "不得落到环境变量兜底桶");
+});
+
+test("对象在所属节点被覆盖：ETag 变化后旧 ETag 的续传必须 412", async () => {
+  const idA = await uploadTo(0, "overwrite.txt", "version-one");
+  const row = fileRows().find((r) => r.id === idA)!;
+  assert.equal(row.node_id, NODE_A);
+
+  const first = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idA}?proxy=1`),
+    { params: { id: idA } },
+  );
+  const etag1 = first.headers.get("etag")!;
+  assert.ok(etag1);
+  await first.arrayBuffer();
+
+  // 同一个 key 上被覆盖成另一个版本（真实 B2 的 ETag 是内容 MD5，会变）
+  const objKey = objectKeyOn(s3A, row.r2_key);
+  s3A.objects.set(objKey, {
+    body: Buffer.from("version-two-is-longer"),
+    contentType: "text/plain",
+  });
+
+  const beforeB = s3B.requests.length;
+  const second = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idA}?proxy=1`, {
+      headers: { range: "bytes=0-9", "if-range": etag1 },
+    }),
+    { params: { id: idA } },
+  );
+
+  assert.equal(second.status, 412, "对象已被覆盖，旧 ETag 的续传必须被拒");
+  assert.equal(await second.text(), "", "412 不得回传内容，否则会拼出损坏文件");
+  assert.equal(s3B.requests.length - beforeB, 0, "不得跨节点读取");
+});
+
+test("跨节点的 ETag 不能用来续传：必须 412，且只打到文件所属节点", async () => {
+  const idA = await uploadTo(0, "cross-a.txt", "cross-body-A");
+  const idB = await uploadTo(1, "cross-b.txt", "cross-body-B");
+  const rowA = fileRows().find((r) => r.id === idA)!;
+  assert.equal(rowA.node_id, NODE_A);
+  assert.equal(fileRows().find((r) => r.id === idB)!.node_id, NODE_B);
+
+  // 拿到节点 B 的 ETag
+  const resB = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idB}?proxy=1`),
+    { params: { id: idB } },
+  );
+  const etagB = resB.headers.get("etag")!;
+  assert.ok(etagB);
+  await resB.arrayBuffer();
+
+  const beforeA = s3A.requests.length;
+  const beforeB = s3B.requests.length;
+
+  // 拿 B 的 ETag 去续传 A 的文件：必然不匹配
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idA}?proxy=1`, {
+      headers: { range: "bytes=0-3", "if-range": etagB },
+    }),
+    { params: { id: idA } },
+  );
+  assert.equal(res.status, 412, "别的节点的 ETag 绝不能放行");
+  assert.equal(await res.text(), "");
+
+  const hitA = s3A.requests.slice(beforeA).filter((r) => r.key.includes(rowA.r2_key));
+  assert.ok(hitA.length > 0, "必须向节点 A 发起读取");
+  assert.equal(s3B.requests.length - beforeB, 0, "读取 A 的文件不得向节点 B 发请求");
+});
+
+test("多节点续传：分段只从所属节点取，拼接结果与原文件逐字节一致", async () => {
+  const bodyA = "A".repeat(50);
+  const bodyB = "B".repeat(50);
+
+  for (const [index, body] of [
+    [0, bodyA],
+    [1, bodyB],
+  ] as const) {
+    const id = await uploadTo(index, `resume-${index}.txt`, body);
+    const row = fileRows().find((r) => r.id === id)!;
+    const owner = row.node_id === NODE_A ? s3A : s3B;
+    const other = row.node_id === NODE_A ? s3B : s3A;
+
+    const beforeOwner = owner.requests.length;
+    const beforeOther = other.requests.length;
+
+    const head = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`, {
+        headers: { range: "bytes=0-24" },
+      }),
+      { params: { id } },
+    );
+    assert.equal(head.status, 206);
+    const etag = head.headers.get("etag")!;
+    assert.ok(etag, "分段响应也要带 ETag");
+    const headBuf = Buffer.from(await head.arrayBuffer());
+
+    // 带 If-Range 续传：版本一致时必须放行
+    const tail = await downloadRoute.GET(
+      new Request(`http://localhost/api/download/${id}?proxy=1`, {
+        headers: { range: "bytes=25-49", "if-range": etag },
+      }),
+      { params: { id } },
+    );
+    assert.equal(tail.status, 206, "同一节点的同一版本必须放行续传");
+    const tailBuf = Buffer.from(await tail.arrayBuffer());
+
+    assert.equal(
+      Buffer.concat([headBuf, tailBuf]).toString("utf8"),
+      body,
+      "拼接结果必须与原文件一致",
+    );
+
+    assert.ok(
+      owner.requests.slice(beforeOwner).some((r) => r.key.includes(row.r2_key)),
+      "分段必须打到文件所属节点",
+    );
+    assert.equal(
+      other.requests.slice(beforeOther).filter((r) => r.key.includes(row.r2_key)).length,
+      0,
+      "分段不得打到别的节点",
+    );
+  }
+});
+
+test("WebDAV：ETag 来自文件所属节点，跨节点的 ETag 不能用来续传", async () => {
+  const auth = "Basic " + Buffer.from(`${ADMIN_EMAIL}:${USER_PASSWORD}`).toString("base64");
+
+  const idA = await uploadTo(0, "dav-etag.txt", "dav-etag-body");
+  const row = fileRows().find((r) => r.id === idA)!;
+  assert.equal(row.node_id, NODE_A);
+
+  const beforeB = s3B.requests.length;
+  const res = await handleWebDAV(
+    new Request("http://localhost/api/webdav/dav-etag.txt", {
+      headers: { authorization: auth },
+    }),
+    state.env,
+  );
+  assert.equal(res.status, 200);
+  const etag = res.headers.get("etag");
+  assert.ok(etag, "WebDAV 必须透传 ETag");
+  await res.text();
+  assert.equal(s3B.requests.length - beforeB, 0, "不得向别的节点发请求");
+
+  // 另一个节点的 ETag：拿来续传必须 412
+  const idB = await uploadTo(1, "dav-etag-other.txt", "other-body");
+  const resB = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${idB}?proxy=1`),
+    { params: { id: idB } },
+  );
+  const etagB = resB.headers.get("etag")!;
+  await resB.arrayBuffer();
+
+  const stale = await handleWebDAV(
+    new Request("http://localhost/api/webdav/dav-etag.txt", {
+      headers: { authorization: auth, range: "bytes=0-3", "if-range": etagB },
+    }),
+    state.env,
+  );
+  assert.equal(stale.status, 412, "跨节点的 ETag 必须被拒");
+  assert.equal(await stale.text(), "");
 });

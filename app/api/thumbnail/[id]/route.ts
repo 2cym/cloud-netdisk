@@ -62,6 +62,10 @@ export async function GET(
   headers.set("Content-Type", "image/jpeg");
   const len = upstream.headers.get("content-length");
   if (len) headers.set("Content-Length", len);
+  // 透传上游 ETag：缩略图是「同 key 可被覆盖」的资源，
+  // 带上 ETag 客户端才能在内容变化时重新拉取而不是用旧的。
+  const etag = upstream.headers.get("etag");
+  if (etag) headers.set("ETag", etag);
   // 缩略图内容不可变（文件名含 fileId），可长期缓存；
   // 用 private 而非 public：URL 可被猜测，避免中间缓存把私有资源缓存给他人。
   headers.set("Cache-Control", "private, max-age=31536000, immutable");

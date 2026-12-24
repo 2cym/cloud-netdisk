@@ -146,6 +146,7 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
           contentType: "",
           contentLength: 0,
           status: res.status,
+          etag: null,
         };
       }
       return {
@@ -153,6 +154,8 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
         contentType: res.headers.get("content-type") || "application/octet-stream",
         contentLength: Number(res.headers.get("content-length") || 0),
         status: res.status,
+        // 透传上游 ETag：调用方据此做条件请求（If-Range / 缓存重验证）
+        etag: res.headers.get("etag"),
       };
     },
 
