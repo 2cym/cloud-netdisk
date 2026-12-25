@@ -8,7 +8,7 @@ import { files } from "@/drizzle/schema";
 import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
-import { checkIfRange, parseRangeHeader } from "@/lib/download-response";
+import { checkIfRange, parseRangeHeader, resolveLastModified } from "@/lib/download-response";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
 
 /**
@@ -111,7 +111,7 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   }
 
   // If-Range 前置条件：媒体续传（拖动进度条）时发现版本已变 → 412
-  const precondition = checkIfRange(req, upstream, row.updatedAt ?? null);
+  const precondition = checkIfRange(req, upstream);
   if (precondition) return precondition;
 
   // 非法/越界 Range：按 S3 语义回 416，并带上总长度
@@ -153,9 +153,11 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   // 「续传期间对象被覆盖」并回 412（否则会拼出损坏的文件）。
   const etag = upstream.headers.get("etag");
   if (etag) headers.set("ETag", etag);
-  // Last-Modified 与 If-Range 的日期形式配套：对外声明什么，
-  // 校验时就拿什么比（DB 的 updated_at）。
-  if (row.updatedAt) headers.set("Last-Modified", row.updatedAt.toUTCString());
+  // Last-Modified 与 If-Range 的日期形式配套：**声明什么，就拿什么比**。
+  // 这里用上游对象真实的 mtime，而不是 DB 的 updated_at ——
+  // 后者在「秒传共享 key」时不会随对象内容变化而更新，会漏判版本冲突。
+  const lastModified = resolveLastModified(upstream);
+  if (lastModified) headers.set("Last-Modified", lastModified);
 
   // 流式透传：直接把上游 ReadableStream 交给运行时，零拷贝、零聚合
   return new Response(withBody ? (upstream.body as ReadableStream) : null, {

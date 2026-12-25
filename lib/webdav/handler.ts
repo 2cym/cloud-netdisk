@@ -3,7 +3,7 @@ import { files, webdavLocks, type FileRow } from "@/drizzle/schema";
 import { getDb, type Db, type Env } from "@/lib/db";
 import { checkQuota } from "@/lib/quota";
 import { storageKey } from "@/lib/storage";
-import { checkIfRange, parseRangeHeader } from "@/lib/download-response";
+import { checkIfRange, parseRangeHeader, resolveLastModified } from "@/lib/download-response";
 import { getStorageForNode, pickStorageForWrite, storageNodeErrorPayload } from "@/lib/storage-nodes";
 import { collectSubtree } from "@/lib/file-tree";
 import { authenticateDav, unauthorized, type DavUser } from "./auth";
@@ -224,7 +224,7 @@ async function onGet(
 
   // If-Range 前置条件：客户端续传的那份已经过期 → 412。
   // 与三处下载入口同一口径：宁可不放行分段，也不拼出损坏的文件。
-  const precondition = checkIfRange(req, upstream, node.updatedAt ?? null);
+  const precondition = checkIfRange(req, upstream);
   if (precondition) return precondition;
 
   const headers = new Headers();
@@ -232,7 +232,10 @@ async function onGet(
     "Content-Type",
     node.mime || upstream.headers.get("content-type") || "application/octet-stream",
   );
-  headers.set("Last-Modified", httpDate(node.updatedAt));
+  // Last-Modified 用**上游对象真实的 mtime**（与 If-Range 日期形式同一个基准），
+  // 而不是 DB 的 updated_at：后者在「秒传共享 key」时不会随对象内容变化而更新。
+  const lastModified = resolveLastModified(upstream);
+  if (lastModified) headers.set("Last-Modified", lastModified);
   headers.set("Accept-Ranges", "bytes");
   headers.set("Cache-Control", "no-store");
   // 透传上游 ETag：WebDAV 客户端据此做条件请求 / If-Range

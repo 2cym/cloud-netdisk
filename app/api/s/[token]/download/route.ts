@@ -104,7 +104,7 @@ export async function GET(
   }
 
   // If-Range 前置条件：客户端续传的那份已经过期 → 412（不计数）
-  const precondition = checkIfRange(req, upstream, file.updatedAt ?? null);
+  const precondition = checkIfRange(req, upstream);
   if (precondition) return precondition;
 
   if (upstream.status === 416) {
@@ -117,7 +117,6 @@ export async function GET(
   const response = await buildRangeAwareResponse(upstream, range, file.size, {
     name: file.name,
     mime: file.mime,
-    lastModified: file.updatedAt ?? null,
   });
 
   // 计数放在上游确实返回内容之后：越界（416）或对象缺失不该被算作一次下载。

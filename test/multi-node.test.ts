@@ -1043,3 +1043,92 @@ test("WebDAV：ETag 来自文件所属节点，跨节点的 ETag 不能用来续
   assert.equal(stale.status, 412, "跨节点的 ETag 必须被拒");
   assert.equal(await stale.text(), "");
 });
+
+test("秒传共享 key：源文件被覆盖后，副本的日期形式续传必须 412（否则拼出损坏文件）", async () => {
+  // 这是 I-1 复查时发现的**真实漏洞**的端到端复现：
+  //
+  //   秒传 → 两行文件记录指向**同一个** B2 对象（同一个 key）
+  //   源文件被 WebDAV 覆盖写 → 该 key 的对象被替换
+  //   但**只有源文件那一行**的 updated_at 被更新，副本那一行没动
+  //
+  // 若 Last-Modified / If-Range 日期形式拿 DB 的 updated_at 当版本信号，
+  // 副本的客户端会拿到「条件成立」的放行，把**新内容**的那一段
+  // **追加到旧内容后面** —— 长度对、内容错的静默损坏。
+  //
+  // 正确做法：Last-Modified 用**上游对象真实的 mtime**（覆盖写必变）。
+  const checkRoute = await import("../app/api/upload/check/route.ts");
+  const auth = "Basic " + Buffer.from(`${ADMIN_EMAIL}:${USER_PASSWORD}`).toString("base64");
+  const updatedAtOf = (id: string) =>
+    (sqlite.prepare("SELECT updated_at FROM files WHERE id = ?").get(id) as any).updated_at;
+
+  // 源文件在节点 A
+  const srcId = await uploadTo(0, "shared-key-src.txt", "version-one");
+  const src = fileRows().find((r) => r.id === srcId)!;
+  assert.equal(src.node_id, NODE_A);
+
+  // 把对象 mtime 固定成明确的值（上传刚发生，mtime 是「现在」）
+  const t1 = new Date("2026-03-04T05:06:07.000Z");
+  const objKey = objectKeyOn(s3A, src.r2_key);
+  s3A.objects.set(objKey, { ...s3A.objects.get(objKey)!, lastModified: t1 });
+
+  // 秒传：新建一行，指向**同一个对象**
+  const hash = "c".repeat(64);
+  sqlite.prepare("UPDATE files SET hash = ? WHERE id = ?").run(hash, srcId);
+  const checkRes = await checkRoute.POST(
+    new Request("http://localhost/api/upload/check", {
+      method: "POST",
+      body: JSON.stringify({ hash, name: "shared-key-copy.txt", size: 11, parentId: null }),
+      headers: { "content-type": "application/json" },
+    }),
+  );
+  assert.equal(checkRes.status, 200);
+  const checkBody = (await checkRes.json()) as { exists: boolean; id?: string };
+  assert.equal(checkBody.exists, true, "应命中秒传");
+  const copyId = checkBody.id!;
+  const copy = fileRows().find((r) => r.id === copyId)!;
+  assert.equal(copy.r2_key, src.r2_key, "秒传的两行必须指向同一个对象");
+  assert.equal(copy.node_id, src.node_id, "秒传副本必须与源文件同节点");
+
+  // 客户端下载副本，拿到当前版本标识
+  const first = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${copyId}?proxy=1`),
+    { params: { id: copyId } },
+  );
+  const lastModified = first.headers.get("last-modified");
+  assert.equal(lastModified, t1.toUTCString(), "必须声明上游对象真实的 mtime");
+  await first.arrayBuffer();
+
+  const copyUpdatedBefore = updatedAtOf(copyId);
+
+  // 源文件被 WebDAV 覆盖写 → **同一个 key** 的对象被替换
+  const putRes = await handleWebDAV(
+    new Request("http://localhost/api/webdav/shared-key-src.txt", {
+      method: "PUT",
+      body: "version-two",
+      headers: {
+        authorization: auth,
+        "content-length": String(Buffer.byteLength("version-two")),
+      },
+    }),
+    state.env,
+  );
+  assert.equal(putRes.status, 204, "WebDAV 覆盖写应成功");
+
+  // 机制确认：对象已被替换，但**副本那一行的 updated_at 没动**
+  // —— 这正是不能拿 DB 时间戳当版本信号的原因
+  assert.equal(
+    updatedAtOf(copyId),
+    copyUpdatedBefore,
+    "副本那一行的 updated_at 不会因源文件被覆盖而更新——这正是不能拿它当版本信号的原因",
+  );
+
+  // 客户端用旧日期续传副本 → 必须 412
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${copyId}?proxy=1`, {
+      headers: { range: "bytes=0-3", "if-range": lastModified! },
+    }),
+    { params: { id: copyId } },
+  );
+  assert.equal(res.status, 412, "共享 key 的对象已被覆盖，日期形式的续传必须被拒");
+  assert.equal(await res.text(), "", "412 不得回传内容");
+});

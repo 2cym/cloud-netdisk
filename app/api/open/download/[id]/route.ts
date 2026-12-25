@@ -63,7 +63,7 @@ export async function GET(
   }
 
   // If-Range 前置条件：调用方续传的那份已经过期 → 412
-  const precondition = checkIfRange(req, upstream, row.updatedAt ?? null);
+  const precondition = checkIfRange(req, upstream);
   if (precondition) return precondition;
 
   if (upstream.status === 416) {
@@ -76,6 +76,5 @@ export async function GET(
   return buildRangeAwareResponse(upstream, range, row.size, {
     name: row.name,
     mime: row.mime,
-    lastModified: row.updatedAt ?? null,
   });
 }

@@ -1022,6 +1022,122 @@ test("预览口透传 ETag 与 Last-Modified（客户端据此做条件请求）
 });
 
 // ---------------------------------------------------------------------------
+// 版本信号的正确性：Last-Modified 必须来自**上游对象**，不能来自 DB
+//
+// 这是一条真实的数据完整性漏洞的回归锁：
+//
+// `Last-Modified` 是 If-Range **日期形式**的比较基准，因此它必须是
+// 「对象内容一变就一定变」的那个信号。
+//
+// 数据库的 `files.updated_at` **不是**那个信号：它是「应用侧这一行记录的时间」。
+// 在**秒传共享 key**（两行文件记录指向同一个 B2 对象）时，
+// 覆盖写只会更新其中一行的 `updated_at`，另一行仍是旧值。
+// 若拿它当比较基准 → 客户端拿到「条件成立」的放行 →
+// 把**新内容的那一段追加到旧内容后面** → 长度对、内容错的静默损坏。
+//
+// 上游（B2）的 Last-Modified 是**对象真实的最后修改时间**，覆盖写必变，
+// 才是正确的版本信号。
+// ---------------------------------------------------------------------------
+
+test("声明的 Last-Modified 必须是上游对象真实的 mtime，而不是 DB 的 updated_at", async () => {
+  const { id, key } = seedFile("lm-source.txt", CONTENT);
+
+  // 给对象一个明确的、区别于 DB 记录时间戳的 mtime
+  const objectMtime = new Date("2026-03-04T05:06:07.000Z");
+  s3.objects.set(`bucket-dl/${key}`, {
+    body: Buffer.from(CONTENT),
+    contentType: "text/plain",
+    lastModified: objectMtime,
+  });
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 200);
+  assert.equal(
+    res.headers.get("last-modified"),
+    objectMtime.toUTCString(),
+    "Last-Modified 必须是上游对象的 mtime；用 DB 的 updated_at 会在「秒传共享 key」时漏判版本变化",
+  );
+});
+
+test("对象被覆盖（DB 记录未变）：日期形式的 If-Range 必须 412，不能放行分段", async () => {  const { id, key } = seedFile("lm-overwrite.txt", CONTENT);
+
+  // 初始对象：mtime = T1
+  const t1 = new Date("2026-03-04T05:06:07.000Z");
+  s3.objects.set(`bucket-dl/${key}`, {
+    body: Buffer.from(CONTENT),
+    contentType: "text/plain",
+    lastModified: t1,
+  });
+
+  // 客户端先下载，拿到当前版本标识
+  const first = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`),
+    { params: { id } },
+  );
+  const lastModified = first.headers.get("last-modified");
+  assert.equal(lastModified, t1.toUTCString());
+  await first.arrayBuffer();
+
+  // 对象被**另一个写入路径**覆盖：内容变了、mtime 变了，
+  // 但 files 记录的 updated_at **没变**（这正是秒传共享 key 的形态）
+  s3.objects.set(`bucket-dl/${key}`, {
+    body: Buffer.from("completely different content"),
+    contentType: "text/plain",
+    lastModified: new Date("2026-07-08T09:10:11.000Z"),
+  });
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}?proxy=1`, {
+      headers: { range: "bytes=10-19", "if-range": lastModified! },
+    }),
+    { params: { id } },
+  );
+
+  assert.equal(res.status, 412, "对象已换版本，日期形式的续传必须被拒");
+  assert.equal(await res.text(), "", "412 不得回传内容，否则会把新内容追加到旧内容后面");
+});
+
+test("带 If-Range 的多段 / 非法 Range 必须走中转做版本判定，不能走直传绕过检查", async () => {
+  // `parseRangeHeader` 会把多段 / 非法 Range 都归一化成 null，
+  // 它们原本会落到「直传 302 → B2」——那条路上应用侧拿不到当前 ETag，
+  // If-Range 判定被完全绕过。带 If-Range 时必须改走中转。
+  const { id } = seedFile("multi-ifrange.txt", CONTENT);
+  const stale = '"00000000000000000000000000000000"';
+
+  const multi = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`, {
+      headers: { range: "bytes=0-9,20-29", "if-range": stale },
+    }),
+    { params: { id } },
+  );
+  assert.equal(multi.status, 412, "多段 Range + 过期 If-Range 必须被拒");
+  assert.equal(multi.headers.get("location"), null, "不得重定向到直传 URL");
+  assert.equal(await multi.text(), "", "412 不得回传内容");
+
+  const invalid = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`, {
+      headers: { range: "bytes=abc", "if-range": stale },
+    }),
+    { params: { id } },
+  );
+  assert.equal(invalid.status, 412, "非法 Range + 过期 If-Range 同样必须被拒");
+  assert.equal(invalid.headers.get("location"), null);
+
+  // 回归锁：**不带** If-Range 的多段 Range 仍走直传（multipart 交给 B2 处理）
+  const plain = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`, {
+      headers: { range: "bytes=0-9,20-29" },
+    }),
+    { params: { id } },
+  );
+  assert.equal(plain.status, 302, "不带 If-Range 的多段 Range 维持既有直传行为");
+});
+
+// ---------------------------------------------------------------------------
 // I-3：假 S3 语义修正后锁死的行为
 //
 // 修正前的假 S3 有三处与真实 B2 不一致，会把错误期望写进用例：

@@ -29,8 +29,6 @@ export type DownloadHeaderOptions = {
   mime?: string | null;
   /** attachment / inline，默认 attachment */
   disposition?: DownloadDisposition;
-  /** Last-Modified */
-  lastModified?: Date | null;
 };
 
 /** 生成 Content-Disposition，兼容非 ASCII 文件名 */
@@ -115,6 +113,33 @@ export function isFirstRangeSegment(range: string | null | undefined): boolean {
   return start === 0;
 }
 
+/**
+ * 取本次响应对外声明的 `Last-Modified`（HTTP-date 字符串）。
+ *
+ * **只用上游（B2）的值，不用数据库的 `updated_at`。**
+ *
+ * 理由（这是一条真实的数据完整性漏洞，不是洁癖）：
+ * - 上游那个是**对象真实的最后修改时间**——同一个 key 被覆盖写，它必变；
+ * - 数据库那个只是「应用侧这一行记录的时间」。在**秒传共享 key**
+ *   （两行文件记录指向同一个 B2 对象）时，覆盖写只会更新**其中一行**的
+ *   `updated_at`，另一行仍是旧值。若拿它做 If-Range 的日期比较，
+ *   客户端就会拿到「条件成立」的放行，把**新内容的那一段追加到旧内容后面**
+ *   —— 长度对、内容错的静默损坏，正是本次要消灭的那一类。
+ *
+ * 上游没给 `Last-Modified` 时**不声明**这个头：
+ * 声明一个我们不会拿来校验的值，等于给客户端一个假的版本承诺；
+ * 而且客户端拿不到日期，也就不会用日期形式的 `If-Range`，
+ * 自然改用 ETag 形式（那才是强校验）。
+ */
+export function resolveLastModified(upstream: Response | null | undefined): string | null {
+  const raw = upstream?.headers.get("last-modified");
+  if (!raw) return null;
+  const t = Date.parse(raw);
+  if (Number.isNaN(t)) return null;
+  // 归一到秒精度：HTTP-date 本来就是秒级，且保证「声明」与「比较」用同一个值
+  return new Date(t).toUTCString();
+}
+
 /** 三处下载共用的响应头策略 */
 function commonDownloadHeaders(opts: DownloadHeaderOptions, upstream?: Response | null): Headers {
   const headers = new Headers();
@@ -139,9 +164,10 @@ function commonDownloadHeaders(opts: DownloadHeaderOptions, upstream?: Response 
   headers.set("Cache-Control", "private, no-store");
   headers.set("X-Content-Type-Options", "nosniff");
 
-  if (opts.lastModified) {
-    headers.set("Last-Modified", opts.lastModified.toUTCString());
-  }
+  // Last-Modified 用**上游对象真实的 mtime**：它是 If-Range 日期形式的比较基准，
+  // 必须是「对象变了就一定变」的那个信号（详见 resolveLastModified 的说明）。
+  const lastModified = resolveLastModified(upstream);
+  if (lastModified) headers.set("Last-Modified", lastModified);
   return headers;
 }
 
@@ -210,7 +236,8 @@ export function evaluateIfRange(
 /**
  * 构造 412 响应（If-Range 条件不成立）。
  *
- * 带上当前 ETag，客户端据此知道该重新从零下载。
+ * 带上当前 ETag 与 Last-Modified，客户端据此知道该重新从零下载，
+ * 以及「当前版本是什么时候的」。
  * 响应体为空：上游内容一律丢弃，一个字节都不许漏给客户端。
  */
 export function rangePreconditionFailed(upstream?: Response | null): Response {
@@ -221,6 +248,8 @@ export function rangePreconditionFailed(upstream?: Response | null): Response {
   });
   const etag = upstream?.headers.get("etag");
   if (etag) headers.set("ETag", etag);
+  const lastModified = resolveLastModified(upstream);
+  if (lastModified) headers.set("Last-Modified", lastModified);
   return new Response(null, { status: 412, headers });
 }
 
@@ -237,21 +266,21 @@ export function rangePreconditionFailed(upstream?: Response | null): Response {
  * 就带着当前 ETag，拿它和客户端的 If-Range 比对即可——
  * 多打一次 HEAD 只会多烧一次 B2 Class B 事务（免费档每天只有 2,500 次）。
  *
- * @param lastModified 本次响应对外声明的 Last-Modified（DB 的 updated_at），
- *                     用于 If-Range 的 HTTP-date 形式比较。
  * @returns null 表示条件成立（继续正常返回）；否则是 412 响应。
  */
 export function checkIfRange(
   req: Request,
   upstream: Response | null | undefined,
-  lastModified?: Date | null,
 ): Response | null {
   // 没有 Range 时 If-Range 无意义（RFC 9110 §13.1.5）
   if (!req.headers.get("range")) return null;
 
+  // 日期形式必须与「对外声明的 Last-Modified」用**同一个值**比较，
+  // 否则会出现「声明 A、拿 B 比」的自相矛盾。
+  const advertised = resolveLastModified(upstream);
   const verdict = evaluateIfRange(req.headers.get("if-range"), {
     etag: upstream?.headers.get("etag"),
-    lastModified,
+    lastModified: advertised ? new Date(advertised) : null,
   });
   if (verdict !== "mismatch") return null;
 

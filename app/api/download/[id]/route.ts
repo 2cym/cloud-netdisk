@@ -70,7 +70,9 @@ export async function GET(
 
   const url = new URL(req.url);
   const forceProxy = url.searchParams.get("proxy") === "1";
-  const range = parseRangeHeader(req.headers.get("range"));
+  const rawRange = req.headers.get("range");
+  const range = parseRangeHeader(rawRange);
+  const ifRange = req.headers.get("if-range");
 
   // ---- 直传模式：鉴权已通过，签发短时效预签名 URL 让浏览器直连 B2 ----
   //
@@ -85,7 +87,16 @@ export async function GET(
   // 注：直传路径的**读取错误由 B2 直接返回给浏览器**（B2 自己的报文里
   // 会写明 "cap exceeded" 等原因），因此只有中转路径需要
   // upstreamFailureResponse 做错误分类。
-  if (!forceProxy && !range) {
+  //
+  // **但带 If-Range 的请求一律走中转**（`wantVersionCheck`）：
+  // 直传路径由 B2 直接产出最终响应，应用侧拿不到当前 ETag，
+  // 也就**无法判断客户端声明的版本是否已经过期**。
+  // 而 `parseRangeHeader` 会把「多段 Range」「非法 Range」都归一化成 null，
+  // 于是它们原本会落到直传 —— 那条路上 If-Range 判定被完全绕过，
+  // 客户端可能把新版本的整份内容追加到旧版本后面（静默损坏）。
+  // 命中这个组合时改走中转，代价只是这一次请求多一跳 Worker。
+  const wantVersionCheck = Boolean(rawRange) && Boolean(ifRange);
+  if (!forceProxy && !range && !wantVersionCheck) {
     try {
       const signedUrl = await storage.presignGet(row.r2Key, 600, {
         // 直传的最终响应由 B2 产生，文件名与类型必须由 B2 带上：
@@ -123,7 +134,7 @@ export async function GET(
 
   // If-Range 前置条件：客户端声明的「我手上那份」已经不是当前版本 → 412。
   // 必须在错误分类之后判断，否则上游 403 会被误报成 412（排障方向全错）。
-  const precondition = checkIfRange(req, upstream, row.updatedAt ?? null);
+  const precondition = checkIfRange(req, upstream);
   if (precondition) return precondition;
 
   if (upstream.status === 416) {
@@ -136,6 +147,5 @@ export async function GET(
   return buildRangeAwareResponse(upstream, range, row.size, {
     name: row.name,
     mime: row.mime,
-    lastModified: row.updatedAt ?? null,
   });
 }

@@ -182,6 +182,7 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
       objects.set(`${session.bucket}/${session.key}`, {
         body: merged,
         contentType: req.headers["content-type"] ?? "application/octet-stream",
+        lastModified: new Date(),
       });
       uploads.delete(uploadId);
       send(
@@ -220,6 +221,9 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
       objects.set(`${bucket}/${key}`, {
         body,
         contentType: req.headers["content-type"] ?? "application/octet-stream",
+        // 真实 B2：写入即更新对象的最后修改时间。
+        // 这条很关键——If-Range 的日期形式正是靠它发现「对象已被覆盖」。
+        lastModified: new Date(),
       });
       send(200, "", { ETag: `"${md5(body)}"` });
       return;
