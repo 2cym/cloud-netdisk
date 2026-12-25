@@ -3,7 +3,14 @@ import { files, webdavLocks, type FileRow } from "@/drizzle/schema";
 import { getDb, type Db, type Env } from "@/lib/db";
 import { checkQuota } from "@/lib/quota";
 import { storageKey } from "@/lib/storage";
-import { checkIfRange, parseRangeHeader, resolveLastModified } from "@/lib/download-response";
+import {
+  buildRangeAwareResponse,
+  checkIfRange,
+  parseRangeHeader,
+  parseRangeSpec,
+  rangeNotSatisfiable,
+  resolveLastModified,
+} from "@/lib/download-response";
 import { getStorageForNode, pickStorageForWrite, storageNodeErrorPayload } from "@/lib/storage-nodes";
 import { collectSubtree } from "@/lib/file-tree";
 import { authenticateDav, unauthorized, type DavUser } from "./auth";
@@ -213,20 +220,73 @@ async function onGet(
   // Range 先归一化再转发：多段 / 非法 Range 一律退回整段下载，
   // 避免上游返回 multipart/byteranges 或直接报错（→ 502）。
   // 与三处下载入口保持同一口径。
-  const upstream = await storage.getObject(
-    node.r2Key,
-    parseRangeHeader(req.headers.get("range")),
-  );
+  const range = parseRangeHeader(req.headers.get("range"));
+  const upstream = await storage.getObject(node.r2Key, range);
 
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
+    await upstream.body?.cancel().catch(() => {});
     return text(502, "Bad Gateway");
   }
 
   // If-Range 前置条件：客户端续传的那份已经过期 → 412。
   // 与三处下载入口同一口径：宁可不放行分段，也不拼出损坏的文件。
   const precondition = checkIfRange(req, upstream);
-  if (precondition) return precondition;
+  if (precondition) {
+    await upstream.body?.cancel().catch(() => {});
+    return precondition;
+  }
 
+  // 上游自己回了 416（越界）：补上权威的总长度。
+  if (upstream.status === 416) {
+    await upstream.body?.cancel().catch(() => {});
+    return rangeNotSatisfiable(node.size, upstream);
+  }
+
+  // HEAD：只要头不要 body。
+  // 不能为了算 Content-Range 去把整个文件从上游拉下来，所以这里单独走一条路径，
+  // 但状态码口径必须与 GET 一致（越界同样是 416）。
+  if (req.method === "HEAD") {
+    const total = Number(upstream.headers.get("content-length") || node.size || 0);
+    if (range && upstream.status === 200 && total > 0 && !parseRangeSpec(range, total)) {
+      await upstream.body?.cancel().catch(() => {});
+      return rangeNotSatisfiable(total, upstream);
+    }
+    await upstream.body?.cancel().catch(() => {});
+    const headers = davResponseHeaders(upstream, node);
+    const len = upstream.headers.get("content-length");
+    if (len) headers.set("Content-Length", len);
+    const cr = upstream.headers.get("content-range");
+    if (cr) headers.set("Content-Range", cr);
+    return new Response(null, { status: upstream.status, headers });
+  }
+
+  // GET：与三处下载入口**同一套** Range 口径（lib/download-response）：
+  //   1. 上游给了正确的分段（206）→ 原样透传；
+  //   2. 上游忽略了 Range（200 + 全量）→ **自己裁剪**出请求的那一段；
+  //      （绝不能把整份文件当成「这一段」回给客户端，否则分段下载会拼出损坏的文件）
+  //   3. 区间无法满足（越界）→ 合成 416 + `bytes */<total>`。
+  const built = await buildRangeAwareResponse(upstream, range, node.size, {
+    name: node.name,
+    mime: node.mime,
+  });
+  const headers = davResponseHeaders(upstream, node);
+  const len = built.headers.get("content-length");
+  if (len) headers.set("Content-Length", len);
+  const cr = built.headers.get("content-range");
+  if (cr) headers.set("Content-Range", cr);
+  return new Response(built.body, { status: built.status, headers });
+}
+
+/**
+ * WebDAV GET / HEAD 的响应头。
+ *
+ * 与三处下载入口**刻意不同**的两点：
+ * - **不带 Content-Disposition**：WebDAV 客户端（Windows 资源管理器、rclone）
+ *   把正文当文件内容处理，强制 attachment 只会让部分客户端把内容存成「下载的附件」。
+ * - **Cache-Control: no-store**（而不是 `private, no-store`）：沿用本路由原有口径，
+ *   私有文件同样不被任何中间缓存留存。
+ */
+function davResponseHeaders(upstream: Response, node: { mime: string | null }): Headers {
   const headers = new Headers();
   headers.set(
     "Content-Type",
@@ -241,17 +301,7 @@ async function onGet(
   // 透传上游 ETag：WebDAV 客户端据此做条件请求 / If-Range
   const etag = upstream.headers.get("etag");
   if (etag) headers.set("ETag", etag);
-
-  const len = upstream.headers.get("content-length");
-  if (len) headers.set("Content-Length", len);
-  const cr = upstream.headers.get("content-range");
-  if (cr) headers.set("Content-Range", cr);
-
-  // 直接透传上游流，不聚合到内存
-  return new Response(req.method === "HEAD" ? null : upstream.body, {
-    status: upstream.status,
-    headers,
-  });
+  return headers;
 }
 
 // ---------- PUT ----------

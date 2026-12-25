@@ -289,7 +289,9 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
         const slice = obj.body.subarray(start, end + 1);
         headers["Content-Length"] = String(slice.length);
         headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
-        send(206, req.method === "HEAD" ? undefined : slice, headers);
+        // 分段响应同样允许注入「body 提前结束」：
+        // 上游可能在 206 里只写回一部分字节就断链，客户端必须能识别出来。
+        send(206, req.method === "HEAD" ? undefined : bodyToSend(slice), headers);
         return;
       }
       headers["Content-Length"] = String(total);
