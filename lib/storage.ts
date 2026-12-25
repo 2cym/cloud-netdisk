@@ -218,6 +218,12 @@ export function createStorage(node?: StorageNodeLike | null, env: any = {}) {
       if (overrides?.contentType) {
         target.searchParams.set("response-content-type", overrides.contentType);
       }
+      // 直传的最终响应由 B2 产生：缓存控制也必须由 B2 带。
+      // B2 默认**不带** Cache-Control（2021-09-08 之后创建的桶），
+      // 而没有 Cache-Control 的响应会被 Cloudflare / 浏览器按 RFC 9111 的
+      // 启发式新鲜度判断是否可缓存 —— 私有文件可能被共享缓存留存。
+      // response-cache-control 是 B2 官方 S3 兼容 API 列出的参数（实测生效）。
+      target.searchParams.set("response-cache-control", "private, no-store");
       const signed = await aws.sign(
         { toString: () => target.toString() },
         {

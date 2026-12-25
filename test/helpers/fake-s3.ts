@@ -259,6 +259,10 @@ export async function startFakeS3(label: string): Promise<FakeS3> {
       if (contentDisposition) headers["Content-Disposition"] = contentDisposition;
       const contentType = url.searchParams.get("response-content-type");
       if (contentType) headers["Content-Type"] = contentType;
+      // response-cache-control 是 B2 官方列出的覆盖参数（实测生效）：
+      // 直传时由它决定最终响应的缓存策略。
+      const cacheControl = url.searchParams.get("response-cache-control");
+      if (cacheControl) headers["Cache-Control"] = cacheControl;
 
       if (range) {
         const m = /bytes=(\d*)-(\d*)/.exec(range);

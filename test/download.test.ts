@@ -1212,6 +1212,36 @@ test("直传 URL 的响应头覆盖参数端到端生效（B2 侧真的带上覆
   );
 });
 
+test("直传 URL 必须带 response-cache-control=private, no-store（B2 侧真的带上 Cache-Control）", async () => {
+  // R-02：B2 默认**不带** Cache-Control（2021-09-08 之后创建的桶），
+  // 没有 Cache-Control 的响应会被 Cloudflare / 浏览器按启发式新鲜度缓存，
+  // 私有文件可能被共享缓存留存。缓存控制必须由 B2 带（它才产生最终响应）。
+  const { id } = seedFile("cache-control.txt", CONTENT);
+
+  const res = await downloadRoute.GET(
+    new Request(`http://localhost/api/download/${id}`),
+    { params: { id } },
+  );
+  assert.equal(res.status, 302);
+
+  const location = res.headers.get("location")!;
+  const signed = new URL(location);
+  assert.equal(
+    signed.searchParams.get("response-cache-control"),
+    "private, no-store",
+    "预签名 URL 必须带 response-cache-control 覆盖参数",
+  );
+
+  // 真的按这个 URL 去取一次，验证 B2 侧按 query 覆盖了 Cache-Control
+  const upstream = await fetch(location);
+  assert.equal(upstream.status, 200);
+  assert.equal(
+    upstream.headers.get("cache-control"),
+    "private, no-store",
+    "B2 必须按 response-cache-control 覆盖缓存策略",
+  );
+});
+
 test("上游 body 提前结束时，分段必须报错中断（不能静默给出半截数据）", async () => {
   const { buildRangeResponseFromFullBody } = await import("../lib/download-response.ts");
 
