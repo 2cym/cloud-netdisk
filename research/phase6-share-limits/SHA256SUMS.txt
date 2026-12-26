@@ -1,0 +1,41 @@
+# 分享有效期 + 下载次数上限功能 · 交付物 SHA256 校验清单
+# 生成时间: 2026-12-26 16:17:26 +08:00
+# 格式: <sha256>  <相对仓库根目录的路径>
+# 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase6-share-limits/SHA256SUMS.txt
+#          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
+# 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
+#          仓库根 .gitattributes 把本清单覆盖的源码也固定为 LF；
+#          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
+
+# ---------- 交付报告 (2 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
+6c2986589343bacb1e83a719dc9275b64606ac1d81e5cae51b7751b7a78fbca4  research/phase6-share-limits/README.md
+03da1fe1ee9c9559a47e84444ae067eb2aed96f8caa612134effd2e4baff1179  research/phase6-share-limits/SHARE_LIMITS_FEATURE_REPORT.md
+
+# ---------- 交付目录支持文件 ----------
+0870fc52e3e8eb521f53b2f84a7faad08b5d0fa42b880526a507732c79175f6a  research/phase6-share-limits/.gitattributes
+
+# ---------- 仓库根 .gitattributes（行尾锁定，决定上面各文件在全新检出下的字节）----------
+22fe235b1f444333a3acabe0c1825423f15c83e43c9f3777bdbdbbd1b3ab9d51  .gitattributes
+
+# ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
+6d88ffc0b1ddec3787308eb5ad71c696b467353b0b7d0345f7a1a7ce26141125  .audit/phase4/sl-red-green-verification.log
+acbc97b3ed5f99798d0efa3e4e4658a77b10b9d4821f01567bb46f8b551b632e  .audit/phase4/run-sl-red-green.ps1
+dde8d912c86d2bbedde4ef3491448e78eeede0fc076956b65a239d373a7c6677  .audit/phase4/recheck-windows-regression.log
+dd98c7c74f3ab669eb27c22c207bb633fc9d27efdce834aef887061de3244012  .audit/phase4/recheck-linux-integration.log
+6899b2080d48cb73cc9ef6aade3e9af47b4e6fa1c8569057fe42234957b99ead  .audit/phase4/snapshot-chain-verify.txt
+
+# ---------- 本轮新增/改动的源文件（相对仓库根）----------
+47a83a6db8f4e87ad6c3c44b2930c50af81ca781309321ab8eea61da374aca6b  lib/share-limits.ts
+9cbdf064921ef69fe2e069a5feb2bbd4d2655e1e6afbe99202ad677024ef3076  drizzle/schema.ts
+83413380de73261997f84912c7d1e3291673a12be8d3f96de425fec0a3164d25  drizzle/migrations/0016_foamy_sway.sql
+aff8fdca7cd3a7324f779e07b017a347b701d6f25d07657bfd2006e3e635166c  app/api/shares/route.ts
+4bc001b1b613f512e714319c394e837d56c9b5b51f34a609f26785089de9f582  app/api/admin/shares/route.ts
+08dcfed80acdad3b9eccb2a9f6bfb5d183c33158fcaf08454514972e5533d64f  app/api/s/[token]/route.ts
+8c2c4e46cf3d7ef6c926a11011aa76d29e86f2996f11b70d76f449d087855297  app/api/s/[token]/download/route.ts
+5855f50755adf4a3c5791b3b2ea22f019f47f3006164b5cbfb03a25d640755b3  app/api/admin/usage/class-b/route.ts
+f62ff92081da8082173799519b3cdc847cc076912b9e2e5c4f30708b979dc42d  components/ShareDialog.tsx
+34e4b833c1e187ba1c3b8b22cb529afecf75c143fec64ab42750b8f264f1c740  app/drive/shares/page.tsx
+9571f8f2d78fb6465cf0927b888085e75dc434d84c08dd8ba81618522d6d9614  app/admin/shares/page.tsx
+0dea25234ffa43a02e049a235c59ba26d767c40d82456c1d1dfdaa86ef750cf8  app/s/[token]/page.tsx
+eea5864249dfe2d646fae22b2e1b7ef469376b0ba05ed9c0f83e6c8cbd429755  test/share-limits.test.ts
+762c34d107ae98ee786dc2694f2e26e25a56fcc24402e3ff97eff3221344407d  test/phase4-permission-auth.test.ts

@@ -1,0 +1,1 @@
+ALTER TABLE `shares` ADD `max_downloads` integer;

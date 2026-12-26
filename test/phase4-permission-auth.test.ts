@@ -294,10 +294,18 @@ test("回归 4：只读管理员不得读取人员管理列表（manage_users_re
 // 四、静态护栏：防止 S-1 被回退
 // ---------------------------------------------------------------------------
 
-test("护栏：Class B 路由的 GET 用 read 权限、POST 用 write 权限", () => {
+test("护栏：Class B 路由的 GET 用 read 权限、POST 用 write 权限、HEAD 必须鉴权", () => {
   const src = fs.readFileSync(routeSourcePath, "utf8");
-  const getBlock = src.slice(src.indexOf("export async function GET()"), src.indexOf("export async function POST("));
-  const postBlock = src.slice(src.indexOf("export async function POST("));
+  const getStart = src.indexOf("export async function GET()");
+  const postStart = src.indexOf("export async function POST(");
+  const headStart = src.indexOf("export async function HEAD(");
+
+  const getBlock = src.slice(getStart, postStart);
+  // POST 的函数体必须**只到下一个导出函数为止**：
+  // 早先这里切到文件末尾，而 HEAD 处理器排在 POST 之后且同样使用只读权限，
+  // 于是 S-3 修复（给 HEAD 加鉴权）会被误判成「POST 用了只读权限」。
+  // 护栏的意图是「每个处理器各自的权限」，因此必须按处理器精确切分。
+  const postBlock = src.slice(postStart, headStart > postStart ? headStart : undefined);
 
   assert.ok(
     getBlock.includes('requirePermission("manage_nodes_read")'),
@@ -310,5 +318,13 @@ test("护栏：Class B 路由的 GET 用 read 权限、POST 用 write 权限", (
   assert.ok(
     !postBlock.includes('requirePermission("manage_nodes_read")'),
     "POST 不得再使用只读权限",
+  );
+
+  // S-3 护栏：HEAD 处理器必须鉴权（此前完全无鉴权，会泄露埋点开关状态）
+  assert.ok(headStart > 0, "HEAD 处理器必须存在");
+  const headBlock = src.slice(headStart);
+  assert.ok(
+    headBlock.includes('requirePermission("manage_nodes_read")'),
+    "HEAD 必须鉴权且使用 manage_nodes_read（S-3 修复护栏）",
   );
 });

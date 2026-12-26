@@ -108,6 +108,8 @@ export const shares = sqliteTable(
     expiresAt: integer("expires_at", { mode: "timestamp" }),
     // 分享被下载的次数
     downloadCount: integer("download_count").notNull().default(0),
+    // 允许下载的最大次数；null = 不限（存量分享默认不限，行为零变化）
+    maxDownloads: integer("max_downloads"),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .$defaultFn(() => new Date()),

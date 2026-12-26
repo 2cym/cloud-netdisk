@@ -24,12 +24,27 @@ export default function PublicSharePage() {
 
   useEffect(() => {
     fetch(`/api/s/${token}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) {
-          setError("分享不存在或已失效");
-          return;
+      .then(async (r) => {
+        if (r.ok) return r.json();
+        // 区分「不存在 / 已过期 / 已达下载上限」，别一律报「失效」
+        const body = (await r.json().catch(() => null)) as { error?: string } | null;
+        if (body?.error === "share_expired") {
+          setError("分享已过期");
+          return null;
         }
+        if (body?.error === "share_limit_reached") {
+          setError("分享的下载次数已达上限");
+          return null;
+        }
+        if (body?.error === "file_unavailable") {
+          setError("文件已被删除或不可用");
+          return null;
+        }
+        setError("分享不存在或已失效");
+        return null;
+      })
+      .then((d) => {
+        if (!d) return;
         setMeta(d as Meta);
         setUnlocked(!(d as Meta).requiresPassword);
       })

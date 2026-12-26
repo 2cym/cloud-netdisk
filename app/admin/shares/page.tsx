@@ -13,6 +13,10 @@ type AdminShare = {
   expiresAt: string | null;
   createdAt: string | null;
   downloadCount: number;
+  /** 下载次数上限；null = 不限 */
+  maxDownloads: number | null;
+  /** 分享状态 */
+  status: "active" | "expired" | "limit_reached";
   fileName: string;
   fileSize: number;
   ownerEmail: string;
@@ -110,9 +114,18 @@ export default function AdminSharesPage() {
                 </div>
                 <span className="truncate text-ink-600">{s.ownerEmail}</span>
                 <span className="text-[12px]">{s.hasPassword ? "有" : "无"}</span>
-                <span className="text-[12px] text-ink-400">{s.downloadCount}</span>
+                <span className="text-[12px] text-ink-400">
+                  {s.downloadCount}
+                  {s.maxDownloads !== null ? ` / ${s.maxDownloads}` : ""}
+                  {s.status === "limit_reached" && (
+                    <span className="text-red-500 ml-1">已达上限</span>
+                  )}
+                </span>
                 <span className="text-[12px] text-ink-400">
                   {s.expiresAt ? formatDate(s.expiresAt) : "永久"}
+                  {s.status === "expired" && (
+                    <span className="text-red-500 ml-1">已过期</span>
+                  )}
                 </span>
                 <div>
                   <button

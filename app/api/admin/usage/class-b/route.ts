@@ -105,8 +105,19 @@ export async function POST(req: Request) {
   return NextResponse.json({ error: "unknown_action" }, { status: 400 });
 }
 
-/** 供前端判断是否需要提示「应用侧埋点未开启」。 */
+/**
+ * 供前端判断是否需要提示「应用侧埋点未开启」。
+ *
+ * 权限：与 GET 同为 `manage_nodes_read`。
+ * 修复记录（第四阶段安全审计 S-3）：此前 HEAD **完全没有鉴权**，
+ * 任何人都能通过这一个接口得知「埋点开关是否开启」（1 bit）。
+ * 虽然不涉及业务数据、节点配置或密钥，但它位于管理路由上，
+ * 无鉴权的管理端点不该存在——因此与 GET 对齐。
+ */
 export async function HEAD() {
+  const authz = await requirePermission("manage_nodes_read");
+  if (!authz.ok) return authz.response;
+
   const { env } = await getCloudflareContext({ async: true });
   return new Response(null, {
     status: trackingEnabled(env) ? 204 : 503,

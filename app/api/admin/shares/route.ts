@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { files, shares, users } from "@/drizzle/schema";
 import { requireAdmin } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
+import { remainingDownloads, shareStatus } from "@/lib/share-limits";
 
 export const runtime = "nodejs";
 
@@ -35,6 +36,7 @@ export async function GET() {
       expiresAt: shares.expiresAt,
       createdAt: shares.createdAt,
       downloadCount: shares.downloadCount,
+      maxDownloads: shares.maxDownloads,
       fileName: files.name,
       fileSize: files.size,
       ownerEmail: users.email,
@@ -53,6 +55,9 @@ export async function GET() {
       expiresAt: r.expiresAt?.toISOString() ?? null,
       createdAt: r.createdAt?.toISOString() ?? null,
       downloadCount: r.downloadCount ?? 0,
+      maxDownloads: r.maxDownloads ?? null,
+      remainingDownloads: remainingDownloads(r),
+      status: shareStatus(r),
       fileName: r.fileName,
       fileSize: r.fileSize,
       ownerEmail: r.ownerEmail,
