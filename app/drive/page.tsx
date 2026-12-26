@@ -96,12 +96,20 @@ function DriveView() {
     const name = window.prompt("文件夹名称");
     if (!name?.trim()) return;
     setBusy(true);
-    await fetch("/api/files", {
+    const res = await fetch("/api/files", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: name.trim(), parentId, isFolder: true }),
     });
     setBusy(false);
+    // 同名冲突（409）由服务端裁决：这里把原因告知用户，而不是静默失败
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as
+        | { message?: string; error?: string }
+        | null;
+      window.alert(data?.message ?? "创建文件夹失败");
+      return;
+    }
     void load(parentId, debouncedQ, type);
     refreshStats();
     window.dispatchEvent(new Event("folders:refresh"));
@@ -201,6 +209,10 @@ function DriveView() {
                       onOpen={f.isFolder ? () => enter(f.id) : undefined}
                       onPreview={f.isFolder ? undefined : () => setPreview(f)}
                       onDelete={() => remove(f.id)}
+                      onMoved={() => {
+                        void load(parentId, debouncedQ, type);
+                        window.dispatchEvent(new Event("folders:refresh"));
+                      }}
                     />
                   ))}
                 </div>

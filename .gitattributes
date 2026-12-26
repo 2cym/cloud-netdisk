@@ -29,6 +29,7 @@ lib/wallpaper.tsx                      text eol=lf
 lib/audit.ts                           text eol=lf
 lib/download-quota.ts                  text eol=lf
 lib/share-limits.ts                    text eol=lf
+lib/file-move.ts                      text eol=lf
 lib/webdav/handler.ts                  text eol=lf
 drizzle/**                             text eol=lf
 docs/pre-deploy-decisions.md           text eol=lf
@@ -39,3 +40,11 @@ test/class-b-monitor.test.ts           text eol=lf
 test/phase4-combined.test.ts           text eol=lf
 test/download-quota.test.ts            text eol=lf
 test/share-limits.test.ts              text eol=lf
+test/file-move.test.ts                 text eol=lf
+
+# 第七阶段（文件重命名 / 移动）新增与改动的文件
+app/api/files/**                       text eol=lf
+app/api/folders/**                     text eol=lf
+app/drive/page.tsx                     text eol=lf
+components/FileCard.tsx                text eol=lf
+components/MoveDialog.tsx              text eol=lf
