@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import type { AdapterAccountType } from "next-auth/adapters";
 
@@ -228,3 +228,116 @@ export type WebdavLockRow = typeof webdavLocks.$inferSelect;
 
 export type AuditLogRow = typeof auditLogs.$inferSelect;
 export type NewAuditLogRow = typeof auditLogs.$inferInsert;
+
+// ---------------------------------------------------------------------------
+// B2 Class B 事务监控
+//
+// 三张表，对应三种**来源分级**，彼此不可混用：
+//   1. b2_usage_hourly —— 应用自身请求计数（Worker 侧观测值）
+//   2. b2_official_counters —— 官方账户计量（B2 控制台人工录入）
+//   3. b2_alert_events / b2_alert_state —— 告警记录与去重状态
+// ---------------------------------------------------------------------------
+
+/**
+ * 应用侧每小时计数（UTC）。
+ *
+ * 注意：这些数字是**观测值**，不是 B2 账单计数。
+ * 直传下载由浏览器直接向 B2 取数据，Worker 只能观测到
+ * 「签发了一张预签名 URL」，因此 direct_redirects 是**估算**的前置量。
+ */
+export const b2UsageHourly = sqliteTable(
+  "b2_usage_hourly",
+  {
+    /** UTC 日期，形如 2026-12-25 */
+    day: text("day").notNull(),
+    /** UTC 小时 0..23 */
+    hour: integer("hour").notNull(),
+    /** Worker 发起并完成的下载（中转） */
+    proxiedDownloads: integer("proxied_downloads").notNull().default(0),
+    /** Worker 签发的直传预签名 URL 数（浏览器侧 GET 属估算） */
+    directRedirects: integer("direct_redirects").notNull().default(0),
+    /** 对象上传（含分片单块） */
+    uploads: integer("uploads").notNull().default(0),
+    /** 对象删除 */
+    deletes: integer("deletes").notNull().default(0),
+    /** 服务端复制 */
+    copies: integer("copies").notNull().default(0),
+    /** 分片管理操作（init / complete / abort） */
+    multipartOps: integer("multipart_ops").notNull().default(0),
+    /** 中转传输字节（观测） */
+    bytesProxied: integer("bytes_proxied").notNull().default(0),
+    /** 直传字节（估算，来自文件大小） */
+    bytesDirectEstimated: integer("bytes_direct_estimated").notNull().default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.day, t.hour] }),
+    dayIdx: index("idx_b2_usage_hourly_day").on(t.day),
+  }),
+);
+
+export type B2UsageHourlyRow = typeof b2UsageHourly.$inferSelect;
+
+/**
+ * 官方账户计量读数（人工从 B2 控制台录入）。
+ *
+ * B2 **没有**公开的用量查询 API：控制台「每天 B 班交易」是唯一权威来源，
+ * 且刷新存在滞后（实测约 7 分钟）。因此这里存的是人工读数快照。
+ */
+export const b2OfficialCounters = sqliteTable("b2_official_counters", {
+  /** UTC 日期 */
+  day: text("day").primaryKey(),
+  /** 官方「每天 B 班交易」计数 */
+  classB: integer("class_b").notNull(),
+  /** 官方「每天下载带宽」计数（字节），可空 */
+  bytesDownloaded: integer("bytes_downloaded"),
+  /** 读数来源说明，如 b2-console */
+  source: text("source"),
+  /** 录入人 */
+  recordedBy: text("recorded_by"),
+  /** 录入时间（毫秒） */
+  recordedAt: integer("recorded_at").notNull(),
+});
+
+export type B2OfficialCounterRow = typeof b2OfficialCounters.$inferSelect;
+
+/** 告警事件（去重后落库的每一次通知）。 */
+export const b2AlertEvents = sqliteTable(
+  "b2_alert_events",
+  {
+    id: text("id").primaryKey(),
+    /** UTC 日期 */
+    day: text("day").notNull(),
+    /** threshold | anomaly */
+    kind: text("kind").notNull(),
+    /** normal | near | high | exhausted */
+    level: text("level").notNull(),
+    /** 通知原因：first_observation / escalation / cooldown_elapsed / recovery */
+    reason: text("reason").notNull(),
+    message: text("message").notNull(),
+    /** 触发时的关键数值（JSON） */
+    snapshot: text("snapshot"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => ({
+    dayIdx: index("idx_b2_alert_events_day").on(t.day),
+    createdIdx: index("idx_b2_alert_events_created").on(t.createdAt),
+  }),
+);
+
+export type B2AlertEventRow = typeof b2AlertEvents.$inferSelect;
+
+/** 告警去重状态：每个「日期 + 类别」一条。 */
+export const b2AlertState = sqliteTable("b2_alert_state", {
+  /** 告警键（threshold / anomaly） */
+  key: text("key").primaryKey(),
+  /** 最近一次判定的级别 */
+  level: text("level").notNull(),
+  /** 最近一次**实际通知**的时间（毫秒） */
+  lastNotifiedAt: integer("last_notified_at").notNull(),
+  /** 累计通知次数 */
+  notifyCount: integer("notify_count").notNull().default(0),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export type B2AlertStateRow = typeof b2AlertState.$inferSelect;

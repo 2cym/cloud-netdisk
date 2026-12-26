@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { type Db, type Env } from "@/lib/db";
 import { storageNodes, type StorageNodeRow } from "@/drizzle/schema";
 import { createStorage, type Storage } from "@/lib/storage";
+import { trackOperation } from "@/lib/b2-usage";
 import {
   StorageNodeError,
   resolveForRead,
@@ -69,13 +70,119 @@ export function legacyConfigFromEnv(env: any): LegacyStorageConfig {
  */
 function createLegacyStorage(env: Env): Storage {
   try {
-    return createStorage(null, env);
+    return withUsageMeter(createStorage(null, env), env);
   } catch (err) {
     throw new StorageNodeError(
       "storage_not_configured",
       "环境变量兜底的 B2 配置不完整（endpoint / access key / secret key / bucket）",
     );
   }
+}
+
+/**
+ * 给存储客户端套一层**用量计量**外壳。
+ *
+ * 这是 B2 Class B 监控唯一的埋点位置：所有对 B2 的真实操作
+ * （下载 / 上传 / 删除 / 复制 / 直传签名 / 分片）都从这里出去，
+ * 因此这里数到的就是「Worker 自己发起的 B2 请求数」。
+ *
+ * 口径（与 lib/class-b-monitor.ts 一致）：
+ * - 中转下载（getStream / getObject）→ proxiedDownloads（**观测**）
+ * - 直传签名（presignGet）→ directRedirects（**估算**的前置量：
+ *   真正的 B2 GET 由浏览器发起，Worker 观测不到）
+ * - 上传（put / uploadPart）→ uploads
+ * - 删除（remove）→ deletes
+ * - 复制（copyObject）→ copies
+ * - 分片管理（init / complete / abort）→ multipartOps
+ *   （这三类的计量归属以 B2 账单为准，不并入 Class B 估算）
+ *
+ * 埋点默认关闭（见 lib/b2-usage.ts 的 trackingEnabled）：
+ * 开启会给每个 B2 操作带来一次计数写入，属于会改变生产运行特征的动作。
+ */
+function withUsageMeter(storage: Storage, env: Env): Storage {
+  return {
+    ...storage,
+
+    async put(key: string, body: ReadableStream, contentType: string, size?: number) {
+      const res = await storage.put(key, body, contentType, size);
+      trackOperation(env, { uploads: 1, bytesProxied: size ?? 0 });
+      return res;
+    },
+
+    async createMultipartUpload(key: string, contentType: string) {
+      const res = await storage.createMultipartUpload(key, contentType);
+      trackOperation(env, { multipartOps: 1 });
+      return res;
+    },
+
+    async uploadPart(
+      key: string,
+      uploadId: string,
+      partNumber: number,
+      buffer: ArrayBuffer,
+      size: number,
+    ) {
+      const res = await storage.uploadPart(key, uploadId, partNumber, buffer, size);
+      trackOperation(env, { uploads: 1, bytesProxied: size });
+      return res;
+    },
+
+    async completeMultipartUpload(
+      key: string,
+      uploadId: string,
+      parts: { PartNumber: number; ETag: string }[],
+    ) {
+      const res = await storage.completeMultipartUpload(key, uploadId, parts);
+      trackOperation(env, { multipartOps: 1 });
+      return res;
+    },
+
+    async abortMultipartUpload(key: string, uploadId: string) {
+      const res = await storage.abortMultipartUpload(key, uploadId);
+      trackOperation(env, { multipartOps: 1 });
+      return res;
+    },
+
+    async getStream(key: string) {
+      const res = await storage.getStream(key);
+      if (res.status >= 200 && res.status < 300) {
+        trackOperation(env, { proxiedDownloads: 1, bytesProxied: res.contentLength });
+      }
+      return res;
+    },
+
+    async getObject(key: string, range?: string | null) {
+      const res = await storage.getObject(key, range);
+      if (res.ok) {
+        const len = Number(res.headers.get("content-length") || 0);
+        trackOperation(env, { proxiedDownloads: 1, bytesProxied: Number.isFinite(len) ? len : 0 });
+      }
+      return res;
+    },
+
+    async presignGet(
+      key: string,
+      expiresInSeconds = 600,
+      overrides?: { contentDisposition?: string; contentType?: string },
+    ) {
+      const url = await storage.presignGet(key, expiresInSeconds, overrides);
+      // 直传：Worker 只签发 URL，真正的 B2 GET 由浏览器发起 → 属估算
+      trackOperation(env, { directRedirects: 1 });
+      return url;
+    },
+
+    async remove(key: string) {
+      const res = await storage.remove(key);
+      trackOperation(env, { deletes: 1 });
+      return res;
+    },
+
+    async copyObject(sourceKey: string, destKey: string) {
+      const res = await storage.copyObject(sourceKey, destKey);
+      trackOperation(env, { copies: 1 });
+      return res;
+    },
+  };
 }
 
 /**
@@ -110,7 +217,7 @@ export async function resolveStorageForFile(
     return { storage: createLegacyStorage(env), node: null, nodeId: null };
   }
   return {
-    storage: createStorage(toNodeLike(decision.node)),
+    storage: withUsageMeter(createStorage(toNodeLike(decision.node)), env),
     node,
     nodeId: decision.node.id,
   };
@@ -143,7 +250,7 @@ export async function pickStorageForWrite(
   }
   const node = nodes.find((n) => n.id === decision.node.id) ?? null;
   return {
-    storage: createStorage(toNodeLike(decision.node)),
+    storage: withUsageMeter(createStorage(toNodeLike(decision.node)), env),
     node,
     nodeId: decision.node.id,
   };

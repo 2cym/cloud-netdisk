@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { Env } from "@/lib/db";
 import { runCleanup } from "@/lib/cron/cleanup";
+import { flushUsage } from "@/lib/b2-usage";
 
 /**
  * 定时清理入口。
@@ -46,7 +47,11 @@ async function handle(req: Request) {
 
   try {
     const report = await runCleanup(e);
-    return NextResponse.json({ ok: true, ...report });
+    // 每日定时任务是 B2 用量计数的**强制冲刷点**：
+    // 应用侧计数在内存里聚合，isolate 被回收时未落盘的增量会丢失，
+    // 每天在这里冲刷一次可以把损失窗口压到「最后一次冲刷之后」的量级。
+    const flushed = await flushUsage(e).catch(() => 0);
+    return NextResponse.json({ ok: true, ...report, b2UsageFlushed: flushed });
   } catch (err) {
     console.error("[cron] cleanup failed", err);
     return NextResponse.json({ error: "cleanup_failed" }, { status: 500 });
