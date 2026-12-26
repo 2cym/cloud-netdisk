@@ -48,3 +48,8 @@ app/api/folders/**                     text eol=lf
 app/drive/page.tsx                     text eol=lf
 components/FileCard.tsx                text eol=lf
 components/MoveDialog.tsx              text eol=lf
+
+# 第八阶段（批量操作）新增与改动的文件
+lib/file-batch.ts                      text eol=lf
+components/BatchToolbar.tsx            text eol=lf
+test/file-batch.test.ts                text eol=lf

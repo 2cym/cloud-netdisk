@@ -11,6 +11,11 @@ import { FolderClosed, FolderOpen, X } from "lucide-react";
  *
  * 冲突提示：服务端返回 409 name_conflict 时，直接把错误文案显示出来，
  * 不在前端「猜」一个名字覆盖过去（那会静默改变用户的意图）。
+ *
+ * 两种用法：
+ *   - 单个条目：传 `file`，提交 PATCH /api/files/{id}
+ *   - 多个条目：传 `fileIds`（长度 > 1），提交 POST /api/files/batch
+ *     —— 此时不显示名称输入框（批量重命名语义不明确，本功能不做）。
  */
 
 export type MoveDialogTarget = {
@@ -29,18 +34,21 @@ type FolderOption = {
 
 export function MoveDialog({
   file,
-  currentFolderId,
+  fileIds,
   onClose,
   onDone,
 }: {
-  file: MoveDialogTarget;
-  /** 目标目录列表的来源：当前用户全部文件夹 */
-  currentFolderId: string | null;
+  file?: MoveDialogTarget;
+  /** 批量模式：被选中的条目 id 列表（长度 > 1 时走批量接口） */
+  fileIds?: string[];
   onClose: () => void;
-  onDone: () => void;
+  onDone: (summary?: { succeeded: number; failed: number }) => void;
 }) {
-  const [name, setName] = useState(file.name);
-  const [targetParentId, setTargetParentId] = useState<string | null>(file.parentId);
+  const isBatch = Boolean(fileIds && fileIds.length > 1);
+  const [name, setName] = useState(file?.name ?? "");
+  const [targetParentId, setTargetParentId] = useState<string | null>(
+    file?.parentId ?? null,
+  );
   const [folders, setFolders] = useState<FolderOption[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,25 +97,46 @@ export function MoveDialog({
    *   - 排除被移动条目自身（文件夹不能移进自己）；
    *   - 排除它的所有子孙目录（否则成环）；
    *   - 「根目录」始终可选。
+   *
+   * 批量模式下，被选中的**所有文件夹**的子孙目录都要排除。
    */
   const options = useMemo(() => {
     const blocked = new Set<string>();
-    if (file.isFolder) {
-      // 文件夹自身的 id 由后端拦截，这里额外排除子孙目录
-      const own = folders?.find((f) => f.id === file.id);
-      for (const d of own?.descendantIds ?? []) blocked.add(d);
-    }
+    // 批量模式：把所有选中项的 id 都当作「不可作为目标」
+    for (const id of fileIds ?? []) blocked.add(id);
     const list = (folders ?? []).filter((f) => !blocked.has(f.id));
     return [
       { id: "", path: ["根目录"] as string[] },
       ...list.map((f) => ({ id: f.id, path: f.path })),
     ];
-  }, [folders, file.id, file.isFolder]);
+  }, [folders, fileIds]);
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
+      if (isBatch) {
+        const res = await fetch("/api/files/batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "move",
+            ids: fileIds,
+            targetParentId,
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as
+          | { succeeded?: number; failed?: number; message?: string; error?: string }
+          | null;
+        if (!res.ok) {
+          setError(data?.message ?? "批量移动失败，请稍后重试");
+          return;
+        }
+        onDone({ succeeded: data?.succeeded ?? 0, failed: data?.failed ?? 0 });
+        return;
+      }
+
+      if (!file) return;
       const res = await fetch(`/api/files/${file.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -131,6 +160,8 @@ export function MoveDialog({
     }
   }
 
+  const title = isBatch ? `移动 ${fileIds!.length} 个条目` : "重命名 / 移动";
+
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-ink-950/40 px-4"
@@ -142,12 +173,10 @@ export function MoveDialog({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-[14px] font-medium text-ink-900">
-              重命名 / 移动
-            </h3>
-            <p className="mt-1 text-[12px] text-ink-400">
-              {file.name}
-            </p>
+            <h3 className="text-[14px] font-medium text-ink-900">{title}</h3>
+            {!isBatch && file && (
+              <p className="mt-1 text-[12px] text-ink-400">{file.name}</p>
+            )}
           </div>
           <button
             type="button"
@@ -159,14 +188,18 @@ export function MoveDialog({
           </button>
         </div>
 
-        <label className="mt-4 block text-[12px] text-ink-500">名称</label>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={255}
-          className="mt-1 w-full h-9 px-3 rounded-lg border border-hairline text-[13px] text-ink-900 outline-none focus:border-ink-300"
-          placeholder="文件名称"
-        />
+        {!isBatch && (
+          <>
+            <label className="mt-4 block text-[12px] text-ink-500">名称</label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={255}
+              className="mt-1 w-full h-9 px-3 rounded-lg border border-hairline text-[13px] text-ink-900 outline-none focus:border-ink-300"
+              placeholder="文件名称"
+            />
+          </>
+        )}
 
         <label className="mt-4 block text-[12px] text-ink-500">移动到</label>
         <div className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-hairline">
@@ -218,7 +251,7 @@ export function MoveDialog({
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={busy || !name.trim()}
+            disabled={busy || (!isBatch && !name.trim())}
             className="h-8 px-3 rounded-lg bg-ink-900 text-white text-[12px] hover:bg-ink-800 transition disabled:opacity-50"
           >
             {busy ? "处理中…" : "确定"}

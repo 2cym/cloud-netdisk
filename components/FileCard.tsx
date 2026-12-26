@@ -2,7 +2,16 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { FileText, FolderClosed, Trash2, Download, Link2, Pencil } from "lucide-react";
+import {
+  FileText,
+  FolderClosed,
+  Trash2,
+  Download,
+  Link2,
+  Pencil,
+  Square,
+  CheckSquare,
+} from "lucide-react";
 import { formatBytes, formatDate } from "@/lib/utils";
 import { ShareDialog } from "@/components/ShareDialog";
 import { MoveDialog } from "@/components/MoveDialog";
@@ -14,6 +23,9 @@ export function FileCard({
   onPreview,
   onDelete,
   onMoved,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: {
   file: FileRowDTO;
   onOpen?: () => void;
@@ -21,6 +33,12 @@ export function FileCard({
   onDelete: () => void;
   /** 重命名 / 移动成功后回调，用于刷新列表 */
   onMoved?: () => void;
+  /** 是否展示复选框（批量选择模式） */
+  selectable?: boolean;
+  /** 当前是否被选中 */
+  selected?: boolean;
+  /** 勾选 / 取消勾选 */
+  onToggleSelect?: () => void;
 }) {
   const Icon = file.isFolder ? FolderClosed : FileText;
   const href = file.isFolder ? undefined : `/api/download/${file.id}`;
@@ -28,7 +46,28 @@ export function FileCard({
   const [moveOpen, setMoveOpen] = useState(false);
 
   return (
-    <div className="group grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_128px] px-3 lg:px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60">
+    <div
+      className={
+        selected
+          ? "group grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_128px] px-3 lg:px-4 h-12 items-center text-[13px] transition-colors bg-ink-50/60"
+          : "group grid grid-cols-[1fr_64px_104px] lg:grid-cols-[1fr_110px_130px_128px] px-3 lg:px-4 h-12 items-center text-[13px] transition-colors hover:bg-ink-50/60"
+      }
+    >
+      {selectable && (
+        <button
+          type="button"
+          onClick={onToggleSelect}
+          className="mr-2 size-4 shrink-0 grid place-items-center rounded text-ink-400 hover:text-ink-700 transition"
+          aria-label={selected ? "取消选择" : "选择"}
+          aria-pressed={selected}
+        >
+          {selected ? (
+            <CheckSquare className="size-4" strokeWidth={1.8} />
+          ) : (
+            <Square className="size-4" strokeWidth={1.8} />
+          )}
+        </button>
+      )}
       <div
         className="flex items-center gap-3 min-w-0 cursor-pointer"
         onClick={file.isFolder ? onOpen : onPreview}
@@ -124,7 +163,6 @@ export function FileCard({
             parentId: file.parentId,
             isFolder: file.isFolder,
           }}
-          currentFolderId={file.parentId}
           onClose={() => setMoveOpen(false)}
           onDone={() => {
             setMoveOpen(false);

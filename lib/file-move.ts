@@ -228,6 +228,8 @@ export function moveErrorStatus(code: MoveErrorCode): {
  */
 
 import { sql } from "drizzle-orm";
+import { files } from "@/drizzle/schema";
+import type { Db } from "@/lib/db";
 
 /**
  * 条件式 UPDATE：改名 + 移动一步完成。
@@ -304,4 +306,47 @@ export function changedRows(result: unknown): number {
     return Number((result as any).changes);
   }
   return 0;
+}
+
+/**
+ * 批量移动用的守卫 UPDATE（drizzle builder 形式）。
+ *
+ * 与 guardedMoveUpdate **同一口径**，但返回 builder 而不是裸 SQL 片段——
+ * 因为 `db.batch()` 只接受带 `_prepare()` 的 builder，不能直接传裸 `sql`。
+ * 两份定义放在同一个模块，避免口径漂移。
+ *
+ * 批量移动**必须逐条执行**（见 lib/file-batch.ts 顶部注释）：
+ * 一条 `UPDATE ... WHERE id IN (...)` 会让批次内互相同名的两条双双通过守卫。
+ * `db.batch()` 内语句顺序执行，后一条能看到前一条的写入 ⇒ 逐条语义成立，
+ * 且整个批次只消耗**一次** D1 查询（batch 计为一次查询）。
+ */
+export function guardedMoveBuilder(
+  db: Db,
+  params: {
+    id: string;
+    userId: string;
+    name: string;
+    targetParentId: string | null;
+    updatedAtSeconds: number;
+  },
+) {
+  const { id, userId, name, targetParentId, updatedAtSeconds } = params;
+  return db
+    .update(files)
+    .set({
+      name,
+      parentId: targetParentId,
+      updatedAt: new Date(updatedAtSeconds * 1000),
+    })
+    .where(
+      sql`id = ${id} AND user_id = ${userId} AND is_deleted = 0
+          AND NOT EXISTS (
+            SELECT 1 FROM files c
+             WHERE c.user_id = ${userId}
+               AND c.id <> ${id}
+               AND c.is_deleted = 0
+               AND c.parent_id IS ${targetParentId}
+               AND lower(c.name) = lower(${name})
+          )`,
+    );
 }
