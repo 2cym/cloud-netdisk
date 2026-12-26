@@ -94,6 +94,22 @@ docs/phase4-research              7559aa6     第四阶段 14 份审计报告
 
 ---
 
+## 与第四阶段清单的锚定关系（重要，避免误判）
+
+`research/phase4-recheck/SHA256SUMS.txt` **锚定在提交 `1ac888f`**（第四阶段复审交付点），
+它记录的是那次交付时各源文件的字节。实测结果：
+
+| 清单 | 校验位置 | 结果 |
+|---|---|---|
+| phase4 清单 | 全新检出 `1ac888f` | **checked=20 / mismatch=0** ✅ |
+| phase4 清单 | 全新检出本功能提交 `78ef98f` | checked=16 / **mismatch=4** |
+
+那 4 项正是本功能**合法修改**的文件：`.gitattributes`、`app/admin/users/page.tsx`、
+`app/api/admin/users/route.ts`、`app/api/admin/users/[id]/route.ts`。
+**这是预期的**——phase4 交付以 `1ac888f` 为准；本功能的清单是 `phase5-download-quota/SHA256SUMS.txt`。
+
+---
+
 ## 复核入口
 
 ```powershell

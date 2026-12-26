@@ -303,6 +303,22 @@ DOCKER_LINUX_CHECK_DONE
 | `.audit/phase4/snapshot-chain-verify.txt` | 快照链复核（16 条 0 断链） |
 | `test/download-quota.test.ts` | 新增 20 例 |
 
+### 清单的可复算性
+
+`research/phase5-download-quota/SHA256SUMS.txt` 共 **24 项**，工作区逐项复算
+`checked=24 mismatch=0 missing=0`；在**全新检出**（`git worktree add --detach`）上：
+
+| 项 | 结果 |
+|---|---|
+| 入库文件（2 份报告 + 2 份 `.gitattributes` + 14 个源文件） | **18 / 18 全部一致，mismatch = 0** |
+| 受覆盖文件的 CRLF 计数 | **0**（全部纯 LF） |
+| `.audit/phase4/` 原始证据（6 个） | 全新检出中不存在 —— **按设计如此**（该目录被 `.gitignore` 排除，内含 `d1-backup.sql` 明文凭据，绝不可入库）；其哈希在工作区已复算通过 |
+
+> **与第四阶段清单的关系**：`research/phase4-recheck/SHA256SUMS.txt` 锚定在提交 `1ac888f`，
+> 在该提交上复验 **20/20 全对**；在当前 HEAD 上有 4 项不符，正是本功能合法修改的
+> `.gitattributes`、`app/admin/users/page.tsx`、`app/api/admin/users/route.ts`、
+> `app/api/admin/users/[id]/route.ts` —— 属预期，不是清单失效。
+
 ---
 
 ## 13. 关联文档
