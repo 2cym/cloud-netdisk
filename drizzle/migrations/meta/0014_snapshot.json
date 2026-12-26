@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3215e675-1f9b-4403-a297-ba9579f1d4bf",
-  "prevId": "bb70d0a5-3b5c-4ce4-bbe7-753b123343a6",
+  "id": "614d2350-0e0f-429f-9339-45be908a96a5",
+  "prevId": "b35263b3-9c6f-46e7-8659-d11d67f06a05",
   "tables": {
     "accounts": {
       "name": "accounts",
@@ -801,6 +801,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": true
+        },
+        "is_default": {
+          "name": "is_default",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         }
       },
       "indexes": {
@@ -810,6 +818,14 @@
             "is_active"
           ],
           "isUnique": false
+        },
+        "storage_nodes_single_default": {
+          "name": "storage_nodes_single_default",
+          "columns": [
+            "is_default"
+          ],
+          "isUnique": true,
+          "where": "\"storage_nodes\".\"is_default\" = 1"
         }
       },
       "foreignKeys": {},
