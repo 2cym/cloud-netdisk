@@ -14,9 +14,14 @@ import {
 export { StorageNodeError };
 export type { LegacyStorageConfig, NodeLike };
 
-/** 节点行 → 策略层所需的最小结构。 */
-function toNodeLike(row: StorageNodeRow): StorageNodeRow {
-  return row;
+/**
+ * 节点行 → 策略层所需的最小结构。
+ *
+ * 统一把 isDefault 收敛成明确的 boolean（缺省视为 false），
+ * 避免「undefined」在多层传递中变成隐式真值陷阱。
+ */
+function toNodeLike(row: NodeLike | StorageNodeRow): NodeLike & { isDefault: boolean } {
+  return { ...row, isDefault: row.isDefault === true };
 }
 
 /** 按 id 查存储节点，不存在返回 null。 */

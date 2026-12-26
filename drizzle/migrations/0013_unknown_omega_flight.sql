@@ -1,0 +1,2 @@
+ALTER TABLE `storage_nodes` ADD `is_default` integer DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `storage_nodes_single_default` ON `storage_nodes` (`is_default`) WHERE "storage_nodes"."is_default" = 1;

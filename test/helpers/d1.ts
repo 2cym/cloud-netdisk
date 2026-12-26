@@ -41,14 +41,40 @@ export function makeD1Shim(db: DatabaseSync): D1Shim {
     };
   }
 
+  // D1 对同一个数据库的写事务是**串行**的：并发写请求会排队执行。
+  // 这里用一条 Promise 链把 batch 串起来，复刻该语义，
+  // 否则测试里的并发切换会出现「事务嵌套」这种真实 D1 里不存在的错误。
+  let writeChain: Promise<unknown> = Promise.resolve();
+
   return {
     prepare(sql: string) {
       return wrap(db.prepare(sql), []);
     },
-    async batch(stmts: any[]) {
-      const out: any[] = [];
-      for (const s of stmts) out.push(await s.run());
-      return out;
+    /**
+     * D1 的 batch() 是**事务性**的：任一语句失败则整批回滚。
+     * 这里用 node:sqlite 的显式事务复刻该语义，
+     * 否则「切换默认节点失败后状态是否被部分写坏」这类用例根本测不出来。
+     */
+    batch(stmts: any[]) {
+      const run = writeChain.then(async () => {
+        db.exec("BEGIN");
+        try {
+          const out: any[] = [];
+          for (const s of stmts) out.push(await s.run());
+          db.exec("COMMIT");
+          return out;
+        } catch (err) {
+          try {
+            db.exec("ROLLBACK");
+          } catch {
+            // 回滚失败时保留原始错误：它才是我们要断言的根因
+          }
+          throw err;
+        }
+      });
+      // 链条本身吞掉错误，避免一次失败卡死后续所有 batch
+      writeChain = run.catch(() => undefined);
+      return run;
     },
   };
 }

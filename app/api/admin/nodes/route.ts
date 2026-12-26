@@ -49,6 +49,8 @@ export async function GET() {
     accessKeyMasked: maskKey(n.accessKey),
     hasSecret: Boolean(n.secretKey),
     isActive: Boolean(n.isActive),
+    // 默认节点标识：新建文件优先落到它（至多一个，由数据库部分唯一索引保证）
+    isDefault: Boolean(n.isDefault),
     usedBytes: usage.get(n.id) ?? 0,
   }));
 
@@ -77,6 +79,8 @@ export async function POST(req: Request) {
     accessKey?: string;
     secretKey?: string;
     bucketName?: string;
+    /** 是否把新节点直接设为默认节点 */
+    isDefault?: boolean;
   } | null;
 
   if (!body?.accessKey || !body?.secretKey) {
@@ -109,6 +113,30 @@ export async function POST(req: Request) {
   const name = body.name?.trim() || `节点-${Date.now()}`;
 
   const id = crypto.randomUUID();
+  const isDefault = body.isDefault === true;
+
+  if (isDefault) {
+    // 新节点直接作为默认：先清掉旧的默认，再插入新的默认。
+    // 放在同一个 batch 里（D1 的 batch 是事务性的），配合数据库的部分唯一索引，
+    // 保证「至多一个默认节点」在并发下也成立。
+    const statements = [
+      db.update(storageNodes).set({ isDefault: false }),
+      db.insert(storageNodes).values({
+        id,
+        name,
+        endpoint,
+        region,
+        accessKey,
+        secretKey,
+        bucketName,
+        isActive: true,
+        isDefault: true,
+      }),
+    ];
+    await db.batch(statements as any);
+    return NextResponse.json({ ok: true, id, isDefault: true }, { status: 201 });
+  }
+
   await db.insert(storageNodes).values({
     id,
     name,
@@ -118,7 +146,8 @@ export async function POST(req: Request) {
     secretKey,
     bucketName,
     isActive: true,
+    isDefault: false,
   });
 
-  return NextResponse.json({ ok: true, id }, { status: 201 });
+  return NextResponse.json({ ok: true, id, isDefault: false }, { status: 201 });
 }

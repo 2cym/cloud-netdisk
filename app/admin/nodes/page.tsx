@@ -20,6 +20,8 @@ type NodeItem = {
   accessKeyMasked: string;
   hasSecret: boolean;
   isActive: boolean;
+  /** 是否为默认节点：新上传优先落到它（至多一个） */
+  isDefault: boolean;
   usedBytes: number;
 };
 
@@ -54,6 +56,18 @@ const ERROR_TEXT: Record<string, string> = {
   not_found: "节点不存在",
   forbidden: "无权限",
   unauthorized: "登录状态已失效，请重新登录",
+  default_node_disable_blocked:
+    "默认节点不能直接停用，请先切换给别的节点或取消默认",
+  storage_default_node_disable_blocked:
+    "默认节点不能直接停用，请先切换给别的节点或取消默认",
+  default_node_delete_blocked:
+    "默认节点不能直接删除，请先切换给别的节点或取消默认",
+  storage_default_node_delete_blocked:
+    "默认节点不能直接删除，请先切换给别的节点或取消默认",
+  default_node_invalid: "停用或配置不完整的节点不能设为默认节点",
+  storage_default_node_invalid: "停用或配置不完整的节点不能设为默认节点",
+  storage_default_node_unavailable:
+    "默认节点当前不可用（已停用或配置不完整），请先修正后再写入",
 };
 
 export default function AdminNodesPage() {
@@ -155,12 +169,36 @@ export default function AdminNodesPage() {
   async function toggleActive(n: NodeItem) {
     setBusyId(n.id);
     setMessage(null);
-    await fetch(`/api/admin/nodes/${n.id}`, {
+    const res = await fetch(`/api/admin/nodes/${n.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isActive: !n.isActive }),
     });
     setBusyId(null);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "操作失败");
+      return;
+    }
+    void load();
+  }
+
+  /** 设为默认 / 取消默认：后端保证至多一个默认节点 */
+  async function toggleDefault(n: NodeItem) {
+    setBusyId(n.id);
+    setMessage(null);
+    const res = await fetch(`/api/admin/nodes/${n.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isDefault: !n.isDefault }),
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "操作失败");
+      return;
+    }
+    setMessage(n.isDefault ? "已取消默认节点" : `「${n.name}」已设为默认节点`);
     void load();
   }
 
@@ -239,7 +277,8 @@ export default function AdminNodesPage() {
     <>
       <div className="text-[14px] font-medium text-ink-900 mb-1">存储节点</div>
       <div className="text-[12px] text-ink-400 mb-4">
-        新上传会在所有「启用」节点之间随机分流；停用只影响新上传，不影响既有文件的下载。
+        新上传会在所有「启用」节点之间随机分流；若设置了默认节点，则优先落到默认节点。
+        停用只影响新上传，不影响既有文件的下载；默认节点需先切换或取消默认才能停用/删除。
       </div>
 
       {/* 容量总览 */}
@@ -446,6 +485,11 @@ export default function AdminNodesPage() {
                   ) : (
                     <span className="text-ink-400">停用</span>
                   )}
+                  {n.isDefault && (
+                    <span className="ml-1 rounded bg-ink-900 px-1 text-[10px] leading-4 text-white">
+                      默认
+                    </span>
+                  )}
                 </span>
                 <div className="flex items-center gap-1">
                   {canWrite ? (
@@ -458,15 +502,31 @@ export default function AdminNodesPage() {
                         编辑
                       </button>
                       <button
+                        onClick={() => toggleDefault(n)}
+                        disabled={busyId === n.id || (!n.isDefault && !n.isActive)}
+                        title={
+                          !n.isDefault && !n.isActive
+                            ? "停用的节点不能设为默认节点"
+                            : n.isDefault
+                              ? "取消默认"
+                              : "设为默认节点：新上传优先落到它"
+                        }
+                        className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
+                      >
+                        {n.isDefault ? "取消默认" : "设为默认"}
+                      </button>
+                      <button
                         onClick={() => toggleActive(n)}
-                        disabled={busyId === n.id}
+                        disabled={busyId === n.id || n.isDefault}
+                        title={n.isDefault ? "默认节点不能直接停用，请先切换或取消默认" : undefined}
                         className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
                       >
                         {n.isActive ? "停用" : "启用"}
                       </button>
                       <button
                         onClick={() => removeNode(n)}
-                        disabled={busyId === n.id}
+                        disabled={busyId === n.id || n.isDefault}
+                        title={n.isDefault ? "默认节点不能直接删除，请先切换或取消默认" : undefined}
                         className="h-7 px-2 rounded-md text-[12px] border border-red-200 text-red-600 hover:bg-red-50 transition disabled:opacity-40"
                       >
                         删除

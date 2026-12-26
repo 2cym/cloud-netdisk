@@ -6,6 +6,12 @@ export type StorageNodeLike = {
   accessKey: string;
   secretKey: string;
   bucketName: string;
+  /**
+   * 是否为默认节点（新建文件优先落到它）。
+   * S3 客户端本身不使用该字段，只是让「节点 → 存储客户端」这条链路上
+   * 不必丢掉默认节点标记（策略层需要它判定写入落点）。
+   */
+  isDefault?: boolean;
 };
 
 export function storageKey(userId: string, fileId: string, name: string) {

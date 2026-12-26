@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 import type { AdapterAccountType } from "next-auth/adapters";
 
 // Auth.js DrizzleAdapter 必需表
@@ -156,9 +157,17 @@ export const storageNodes = sqliteTable(
     secretKey: text("secret_key").notNull(),
     bucketName: text("bucket_name").notNull(),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    // 默认节点：新建文件优先落到它。数据库层用「部分唯一索引」保证至多一个，
+    // 避免并发切换时出现两个默认节点（应用层判断不足以承担这个约束）。
+    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
   },
   (t) => ({
     activeIdx: index("idx_storage_nodes_active").on(t.isActive),
+    // WHERE is_default = 1 的部分唯一索引：只有「默认行」参与唯一性约束，
+    // 非默认行可以有任意多条。SQLite / D1 均支持部分索引。
+    singleDefaultIdx: uniqueIndex("storage_nodes_single_default")
+      .on(t.isDefault)
+      .where(sql`${t.isDefault} = 1`),
   }),
 );
 
