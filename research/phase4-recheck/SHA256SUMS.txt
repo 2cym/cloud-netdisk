@@ -1,0 +1,37 @@
+﻿# 第四阶段复审交付物 SHA256 校验清单
+# 生成时间: 2026-12-26 14:04:32 +08:00
+# 格式: <sha256>  <相对仓库根目录的路径>
+# 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase4-recheck/SHA256SUMS.txt
+#          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
+# 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
+#          因此在 Windows 上重新检出后哈希仍一致，无需关闭 core.autocrlf。
+
+# ---------- 复审交付报告 (3 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
+08325350c90a1cfe1d2c26a91001c3b97e859377073b37a36bee78d145e83b90  research/phase4-recheck/README.md
+4e73956b9fe6c5b0a94ef652e57f39f53b84758266c08e5124046cef67e0e678  research/phase4-recheck/S1_S6_FIX_RECHECK_REPORT.md
+6b0c55a63959140d2ab006c898c96087249417bbe3a38342457f3360f0f17420  research/phase4-recheck/S2_PERMISSION_FAIL_OPEN_ANALYSIS.md
+
+# ---------- 交付目录支持文件 ----------
+dc46142f585433ebf96f6c2bd65ee7e166a38fbb7f0343a75823496bf73ae222  research/phase4-recheck/.gitattributes
+
+# ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
+f9da60ea3d2970e04302ac2e815d396afe25a96b7a880dc3d8616de31c7c09cb  .audit/phase4/s1-red-green-verification.log
+53ea1e09368b2d0df9660bc051ccd20124d49b2bf15a71f1ddc5d273ff9f0973  .audit/phase4/recheck-windows-regression.log
+26eeca187c4ca4cc6f0998def7500e5a851cabfd512d9b130e69e02061408cc0  .audit/phase4/recheck-linux-integration.log
+6899b2080d48cb73cc9ef6aade3e9af47b4e6fa1c8569057fe42234957b99ead  .audit/phase4/snapshot-chain-verify.txt
+65267ecb6bda4f6d00507c6577fb5f479618168cbe9fce8aefa5739793b64c69  .audit/phase4/s2-behavior-probe.txt
+d62c3099fe56327dc954df9df8feaf9f84ae775bf6564264f85fbd47164895fb  .audit/phase4/route.ts.fixed.bak
+b6b0c1f12add84c2a999114a6a9bdecbaae2ad046498ad818b64733d5557eb28  .audit/phase4/run-red-green.ps1
+fa065d909dd61b2fb86e686786c9dcb60fb8bbba43d72324ca486bda625b0261  .audit/phase4/run-windows-recheck.ps1
+6d9a32caa56a03fe159dfac388d1f2f43eb39ae5cd2d6883a633a692e694a209  .audit/phase4/run-linux-recheck.ps1
+d1f82f8d6de79235fd969f1a9443d94a14b0d89814a4287b6c20e2c4d8d01f44  .audit/phase4/verify-snapshot-chain.cjs
+5ddd2b0d56d11172c066ce38259d203fc80a7dc6f7e4bab510c993cc948c809c  .audit/phase4/s2-behavior-probe.ts
+4ef116cff61b6e7e98b250fd677a3aeaa3ff973a30df598b96f76a1825795eb0  .audit/phase4/revert-s1-temp.ps1
+f5a084e4e26714f2e254096d6206c73d0309c1f4210b981d0464f2baa88c585d  .audit/phase4/restore-s1.ps1
+
+# ---------- 本轮改动的源文件（相对仓库根）----------
+d62c3099fe56327dc954df9df8feaf9f84ae775bf6564264f85fbd47164895fb  app/api/admin/usage/class-b/route.ts
+2276f3a8d4615bcad304864c5b97a721c17ea3c9e0bc6dcacf7044840de8bf87  test/helpers/auth-session.ts
+01323bf993065600a793fe511e5a5c7501d405873d145f97cbb6aab52858b8ab  test/phase4-permission-auth.test.ts
+d7c95f4bee5e2009decaf81b8fd643da6ac7610108c4aff06fe78532fe24ac75  test/class-b-monitor.test.ts
+83475339aaa7d4da8dcca842909885d1925457f2bffa04c768375379afab5799  test/phase4-combined.test.ts
