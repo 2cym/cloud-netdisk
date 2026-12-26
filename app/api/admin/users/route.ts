@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { users, files } from "@/drizzle/schema";
 import { requirePermission } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
-import { parsePermissions } from "@/lib/permissions";
+import { parsePermissions, parsePermissionState } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 
@@ -48,6 +48,9 @@ export async function GET() {
     usedBytes: usedMap.get(u.id) ?? 0,
     quotaBytes: Number(u.quotaBytes ?? 0),
     permissions: parsePermissions(u.permissions),
+    // 四态之一：legacy-unset 表示「从未配置过」，后端仍按全部权限对待，
+    // 与前端显示的「无权限」相反——必须让界面能看见这个差异。
+    permissionsState: parsePermissionState(u.permissions).kind,
   }));
 
   return NextResponse.json({ users: usersOut });

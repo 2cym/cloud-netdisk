@@ -8,6 +8,25 @@ import { isMainAdmin } from "@/lib/roles";
  * 规则：
  * - 拥有 `_write` 自动隐含对应 `_read`（见 hasPermission）；
  * - 旧版模块级权限（manage_users 等）在 parse 时自动展开为 read+write 对。
+ *
+ * 权限状态的四态模型（第四阶段安全审计 S-2 修复）：
+ * 旧实现把「permissions 是空数组」一律解释为「全部权限」，
+ * 于是「清空权限」与「权限数据损坏」都会静默授予全部权限，
+ * 而管理界面却显示「无权限」——显示与执行相反。
+ * 现在用显式哨兵把「从未配置」与「显式无权限」区分开：
+ *
+ * | 状态            | 库里的值                       | 判定                |
+ * |-----------------|--------------------------------|---------------------|
+ * | legacy-unset    | `[]`（0007 迁移回填的默认值）   | 全部权限（向后兼容）|
+ * | explicit-none   | `["__none__"]`                 | 无任何权限          |
+ * | granted         | `["manage_nodes_read", ...]`    | 精确匹配            |
+ * | invalid         | 非法 JSON / 非数组 / 未知项    | 无任何权限（保守）  |
+ *
+ * legacy-unset 之所以仍按全部权限处理，是为了**不破坏存量账号**：
+ * users.permissions 列由 0007 迁移以 DEFAULT '[]' NOT NULL 引入，
+ * 所有从未显式配置过权限的历史管理员行内值都是 '[]'。
+ * 这些账号由主管理员在界面上逐个重新保存后，会自动落成 explicit-none 或 granted，
+ * 不需要任何数据迁移即可收敛到全 fail-closed。
  */
 
 export const PERMISSIONS = [
@@ -88,6 +107,82 @@ export function serializePermissions(perms: readonly Permission[]): string {
   return JSON.stringify([...perms]);
 }
 
+/**
+ * 「显式无权限」哨兵。
+ * 写入 users.permissions 时用它表示「这个账号一个权限都没有」，
+ * 从而与 legacy-unset（`'[]'`，含义是「从未配置过」）区分开。
+ */
+export const NO_PERMISSION = "__none__" as const;
+
+/**
+ * 写库用的权限序列化。
+ *
+ * 与 serializePermissions 的区别：空集合写成哨兵 `["__none__"]` 而不是 `[]`。
+ * 两者用途不同，不能混用：
+ * - serializePermissions → 用于**会话/JWT 载荷**，必须保持原样以免改变语义；
+ * - serializePermissionAssignment → 用于**写入 users.permissions 列**，
+ *   必须把「空集合」表达成显式状态，否则又会退回「空 = 全部权限」。
+ */
+export function serializePermissionAssignment(perms: readonly Permission[]): string {
+  if (perms.length === 0) return JSON.stringify([NO_PERMISSION]);
+  return JSON.stringify([...perms]);
+}
+
+/** 权限状态：把「从未配置 / 显式无权限 / 已配置 / 数据非法」区分开。 */
+export type PermissionState =
+  | { kind: "legacy-unset" }
+  | { kind: "explicit-none" }
+  | { kind: "granted"; perms: Permission[] }
+  | { kind: "invalid" };
+
+export type PermissionStateKind = PermissionState["kind"];
+
+/**
+ * 解析权限列的原始字符串 → 四态。
+ * 纯函数、无副作用，供服务端鉴权与前端展示共用，保证两边判定同源。
+ */
+export function parsePermissionState(
+  raw: string | null | undefined,
+): PermissionState {
+  // NULL / undefined：列不存在（理论上不会发生，列是 NOT NULL），按「从未配置」处理
+  if (raw === null || raw === undefined) return { kind: "legacy-unset" };
+  const text = raw.trim();
+  if (text === "") return { kind: "invalid" };
+
+  let arr: unknown;
+  try {
+    arr = JSON.parse(text);
+  } catch {
+    return { kind: "invalid" };
+  }
+  if (!Array.isArray(arr)) return { kind: "invalid" };
+
+  // 哨兵优先：即使同时混进了别的权限项，也一律按「显式无权限」处理（保守方向）
+  if (arr.some((p) => p === NO_PERMISSION)) return { kind: "explicit-none" };
+
+  const perms = parsePermissions(text);
+  if (perms.length === 0) {
+    // 空数组 = 0007 迁移回填的「从未配置」；非空但全是未知项 = 配置损坏
+    return arr.length === 0 ? { kind: "legacy-unset" } : { kind: "invalid" };
+  }
+  return { kind: "granted", perms };
+}
+
+/**
+ * 会话 / JWT 里携带的权限载荷。
+ *
+ * 主管理员 → 全部权限；其余 → **数据库原始字符串**（保真）。
+ * 携带原始字符串而不是重新序列化，是为了让客户端与服务端用同一份数据判定，
+ * 避免出现「界面显示无权限、后端却放行」这类显示与执行相反的情况。
+ */
+export function sessionPermissionsPayload(
+  email: string | null | undefined,
+  raw: string | null | undefined,
+): string {
+  if (isMainAdmin(email)) return serializePermissions([...PERMISSIONS]);
+  return raw ?? "[]";
+}
+
 type PermissibleUser = {
   email?: string | null;
   role?: string | null;
@@ -97,7 +192,10 @@ type PermissibleUser = {
 /**
  * 权限判定（数据库快照为准）：
  * - 主管理员：永远 true；
- * - admin 角色且 permissions 为空数组：视为旧版账号，默认全权限（向后兼容）；
+ * - 非 admin 角色：永远 false（**早于**任何权限解析，普通用户无法因权限数据异常而提权）；
+ * - 显式无权限（哨兵）：false；
+ * - 权限数据非法（坏 JSON / 非数组 / 未知项）：false（**fail-closed**）；
+ * - 从未配置（legacy `'[]'`）：true（旧版管理员兼容，零破坏；主管理员可在界面上逐个重新保存以收敛）；
  * - 拥有 `_write` 自动隐含对应 `_read`；
  * - 其余按数组精确匹配。
  */
@@ -107,12 +205,23 @@ export function hasPermission(
 ): boolean {
   if (isMainAdmin(user.email)) return true;
   if (user.role !== "admin") return false;
-  const perms = parsePermissions(user.permissions);
-  if (perms.length === 0) return true; // 旧版管理员兼容
-  if (perms.includes(permission)) return true;
-  if (permission.endsWith("_read")) {
-    const write = `${permission.slice(0, -"_read".length)}_write` as Permission;
-    return perms.includes(write);
+
+  const state = parsePermissionState(user.permissions);
+  switch (state.kind) {
+    case "explicit-none":
+      return false;
+    case "invalid":
+      // 权限数据损坏时保守拒绝，并交由审计日志/盘点暴露问题，而不是静默放行
+      return false;
+    case "legacy-unset":
+      return true; // 旧版管理员兼容
+    case "granted": {
+      if (state.perms.includes(permission)) return true;
+      if (permission.endsWith("_read")) {
+        const write = `${permission.slice(0, -"_read".length)}_write` as Permission;
+        return state.perms.includes(write);
+      }
+      return false;
+    }
   }
-  return false;
 }

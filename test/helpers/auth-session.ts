@@ -83,7 +83,7 @@ export const AUTH_FIXTURES: Record<Exclude<AuthRole, "unauthenticated">, AuthFix
 };
 
 /** 当前操作者。unauthenticated = 没有会话（auth() 返回 null）。 */
-const session = { role: "unauthenticated" as AuthRole };
+const session = { role: "unauthenticated" as AuthRole, rawUserId: null as string | null };
 
 /**
  * 注册 @/lib/auth 的模块替身。
@@ -94,6 +94,17 @@ export function installAuthSessionStub(): void {
     namedExports: {
       createAuth: () => ({
         auth: async () => {
+          // actAsUserId：直接指定 users 表的行 id（用于构造任意权限状态的账号）
+          if (session.rawUserId) {
+            return {
+              user: {
+                id: session.rawUserId,
+                email: `raw-${session.rawUserId}@example.com`,
+                name: session.rawUserId,
+                role: "admin",
+              },
+            };
+          }
           if (session.role === "unauthenticated") return null;
           const fx = AUTH_FIXTURES[session.role];
           return {
@@ -113,11 +124,22 @@ export function installAuthSessionStub(): void {
 /** 切换当前操作者。 */
 export function actAs(role: AuthRole): void {
   session.role = role;
+  session.rawUserId = null;
+}
+
+/**
+ * 直接以某个 users 表行 id 身份操作。
+ * 用于构造任意权限状态（legacy-unset / explicit-none / invalid）的账号。
+ */
+export function actAsUserId(id: string | null): void {
+  session.role = "unauthenticated";
+  session.rawUserId = id;
 }
 
 /** 退出登录。 */
 export function signOut(): void {
   session.role = "unauthenticated";
+  session.rawUserId = null;
 }
 
 /** 当前操作者（供断言使用）。 */

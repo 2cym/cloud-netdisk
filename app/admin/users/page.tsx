@@ -7,12 +7,14 @@ import { Loader2, ShieldCheck, X } from "lucide-react";
 import { cn, formatBytes } from "@/lib/utils";
 import { isMainAdmin } from "@/lib/roles";
 import {
+  PERMISSIONS,
   PERMISSION_MODULES,
   hasPermission,
   moduleLevel,
   type ModuleKey,
   type ModuleLevel,
   type Permission,
+  type PermissionStateKind,
 } from "@/lib/permissions";
 
 type AdminUser = {
@@ -25,6 +27,12 @@ type AdminUser = {
   usedBytes: number;
   quotaBytes: number;
   permissions: Permission[];
+  /**
+   * 权限状态四态（第四阶段安全审计 S-2）：
+   * legacy-unset 表示「从未配置过」，后端仍按全部权限对待，
+   * 与界面按 permissions 显示的「无权限」相反——必须显式提示，避免静默。
+   */
+  permissionsState: PermissionStateKind;
 };
 
 type Action = "ban" | "unban" | "promote" | "demote";
@@ -100,7 +108,18 @@ export default function AdminUsersPage() {
       setMessage(ERROR_TEXT[data?.error ?? ""] ?? "操作失败");
       return;
     }
-    if (action === "promote" || action === "demote") {
+    const data = (await res.json().catch(() => null)) as {
+      permissionsConfigured?: boolean;
+    } | null;
+    if (action === "promote") {
+      // 提升后权限必须显式落定，否则被提升者拿不到任何管理权限
+      // （第四阶段安全审计 S-2：旧逻辑会让「提升为管理员」= 授予全部权限）
+      setMessage(
+        data?.permissionsConfigured === false
+          ? "已设为管理员。该账号目前没有任何权限，请点「权限」为其分配；权限改动需对方重新登录后生效。"
+          : "角色已更新，目标用户需重新登录后生效",
+      );
+    } else if (action === "demote") {
       setMessage("角色已更新，目标用户需重新登录后生效");
     }
     void load();
@@ -137,12 +156,17 @@ export default function AdminUsersPage() {
 
   function openPerm(u: AdminUser) {
     setPermTarget(u);
+    // 弹窗必须展示**实际生效的权限**，而不是 permissions 数组的字面值。
+    // legacy-unset（从未配置过）在后端仍按「全部权限」对待，
+    // 若按字面值显示成「无权限」，主管理员点一次保存就会把对方锁死在后台外。
+    const effective: Permission[] =
+      u.permissionsState === "legacy-unset" ? [...PERMISSIONS] : u.permissions;
     const levels = {} as Record<ModuleKey, ModuleLevel>;
     for (const mod of PERMISSION_MODULES) {
-      levels[mod.key] = moduleLevel(u.permissions, mod);
+      levels[mod.key] = moduleLevel(effective, mod);
     }
     setPermLevels(levels);
-    setPermWallpaper(u.permissions.includes("use_custom_wallpaper"));
+    setPermWallpaper(effective.includes("use_custom_wallpaper"));
   }
 
   async function savePerm() {
@@ -243,7 +267,25 @@ export default function AdminUsersPage() {
                         主管理员
                       </span>
                     ) : isAdmin ? (
-                      <span className="text-ink-700">admin</span>
+                      <span className="inline-flex items-center gap-1 text-ink-700">
+                        admin
+                        {u.permissionsState === "legacy-unset" && (
+                          <span
+                            title="该账号的权限从未配置过，按旧版规则等同全部权限。点「权限」查看其实际生效的权限并显式落定。"
+                            className="rounded border border-amber-500/60 px-1 text-[10px] text-amber-700"
+                          >
+                            未配置·等同全部权限
+                          </span>
+                        )}
+                        {u.permissionsState === "invalid" && (
+                          <span
+                            title="该账号的权限数据无法解析，已按无任何权限处理，请重新保存权限。"
+                            className="rounded border border-red-500/60 px-1 text-[10px] text-red-600"
+                          >
+                            权限数据异常
+                          </span>
+                        )}
+                      </span>
                     ) : (
                       <span className="text-ink-400">user</span>
                     )}
@@ -388,6 +430,18 @@ export default function AdminUsersPage() {
               </button>
             </div>
             <div className="space-y-3">
+              {permTarget.permissionsState === "legacy-unset" && (
+                <div className="rounded-md border border-amber-500/50 bg-amber-50/60 px-3 py-2 text-[12px] text-amber-800">
+                  该账号的权限<b>从未配置过</b>，后端目前仍按「全部权限」对待。
+                  下方勾选的是它<b>当前实际生效</b>的权限；保存后会按勾选显式落定。
+                </div>
+              )}
+              {permTarget.permissionsState === "invalid" && (
+                <div className="rounded-md border border-red-500/50 bg-red-50/60 px-3 py-2 text-[12px] text-red-700">
+                  该账号的权限数据无法解析，后端已按「无任何权限」保守处理。
+                  请保存一次以写入合法数据。
+                </div>
+              )}
               {PERMISSION_MODULES.map((mod) => (
                 <div
                   key={mod.key}

@@ -16,7 +16,7 @@ import { BUILT_IN_WALLPAPERS } from "@/lib/wallpaper-constants";
 import { MobileNavToggle } from "@/components/MobileNav";
 import { isMainAdmin } from "@/lib/roles";
 import { useAppearance } from "@/lib/appearance";
-import { parsePermissions } from "@/lib/permissions";
+import { hasPermission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const MATERIALS: {
@@ -41,12 +41,17 @@ const WALLPAPER_MODES: {
 export default function SettingsPage() {
   const { data: sessionData, status } = useSession();
   const isMainAdminMe = isMainAdmin(sessionData?.user?.email);
-  // 自定义壁纸权限：主管理员恒有；admin 角色按权限数组（空数组 = 旧版默认全权限）
-  const myPerms = parsePermissions(sessionData?.user?.permissions);
-  const canCustomWallpaper =
-    isMainAdminMe ||
-    (sessionData?.user?.role === "admin" &&
-      (myPerms.length === 0 || myPerms.includes("use_custom_wallpaper")));
+  // 自定义壁纸权限：统一走 hasPermission（与服务端鉴权同一套判定）。
+  // 旧写法 `myPerms.length === 0 || myPerms.includes(...)` 是 fail-open：
+  // 权限为空时一律放行，会与「显式无权限」的真实后端判定相反。
+  const canCustomWallpaper = hasPermission(
+    {
+      email: sessionData?.user?.email,
+      role: sessionData?.user?.role,
+      permissions: sessionData?.user?.permissions,
+    },
+    "use_custom_wallpaper",
+  );
   const { material, setMaterial } = useMaterial();
   const { wallpaperOpacity, glassOpacity, setWallpaperOpacity, setGlassOpacity } =
     useAppearance();

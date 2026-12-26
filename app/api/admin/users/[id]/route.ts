@@ -3,6 +3,11 @@ import { eq } from "drizzle-orm";
 import { users } from "@/drizzle/schema";
 import { requirePermission } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
+import {
+  PERMISSIONS,
+  serializePermissionAssignment,
+  type Permission,
+} from "@/lib/permissions";
 import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
@@ -23,6 +28,8 @@ export async function POST(
   const body = (await req.json().catch(() => null)) as {
     action?: Action;
     quotaBytes?: number;
+    /** 提升为管理员时可同时指定权限；省略则按「显式无权限」处理。 */
+    permissions?: string[];
   } | null;
   const action = body?.action;
   if (!action || !ACTIONS.includes(action)) {
@@ -93,11 +100,53 @@ export async function POST(
   }
 
   const role = action === "promote" ? "admin" : "user";
+
+  if (action === "promote") {
+    // 提升时**必须显式落定权限**。
+    // 旧实现只改 role 不改 permissions，被提升者保留注册时的默认值 '[]'，
+    // 而 '[]' 在旧语义下等于「全部权限」——于是「提升为管理员」实际等于
+    // 「授予超级管理员」。修复记录：第四阶段安全审计 S-2。
+    // 现在：请求带了 permissions 就按它落定；没带就落成「显式无权限」，
+    // 由主管理员随后在界面上分配（响应里的 permissionsConfigured=false 即为提示）。
+    const requested = Array.isArray(body?.permissions) ? body.permissions : null;
+    const granted: Permission[] = requested
+      ? requested.filter((p): p is Permission =>
+          (PERMISSIONS as readonly string[]).includes(p),
+        )
+      : [];
+
+    await db
+      .update(users)
+      .set({ role, permissions: serializePermissionAssignment(granted) })
+      .where(eq(users.id, params.id))
+      .run();
+
+    await writeAuditLog(
+      e,
+      actor,
+      AUDIT_ACTIONS.userPromote,
+      params.id,
+      {
+        targetEmail: target.email,
+        role,
+        permissions: granted,
+        permissionsConfigured: requested !== null,
+      },
+    );
+    return NextResponse.json({
+      ok: true,
+      role,
+      permissions: granted,
+      // false = 尚未分配权限，该账号当前没有任何管理权限
+      permissionsConfigured: requested !== null,
+    });
+  }
+
   await db.update(users).set({ role }).where(eq(users.id, params.id)).run();
   await writeAuditLog(
     e,
     actor,
-    action === "promote" ? AUDIT_ACTIONS.userPromote : AUDIT_ACTIONS.userDemote,
+    AUDIT_ACTIONS.userDemote,
     params.id,
     { targetEmail: target.email, role },
   );

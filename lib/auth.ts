@@ -5,11 +5,10 @@ import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
 import { users, accounts, verificationTokens } from "@/drizzle/schema";
 import { verifyPassword } from "@/lib/crypto";
-import { effectiveRole, isMainAdmin, type Role } from "@/lib/roles";
+import { effectiveRole, type Role } from "@/lib/roles";
 import {
-  PERMISSIONS,
-  parsePermissions,
   serializePermissions,
+  sessionPermissionsPayload,
 } from "@/lib/permissions";
 
 export function createAuth(env: Env) {
@@ -55,9 +54,10 @@ export function createAuth(env: Env) {
             email: row.email,
             name: row.name ?? undefined,
             role: effectiveRole(row.role, row.email),
-            permissions: serializePermissions(
-              isMainAdmin(row.email) ? [...PERMISSIONS] : parsePermissions(row.permissions),
-            ),
+            // 携带**数据库原始权限字符串**而不是重新序列化的列表：
+            // 只有原样携带，客户端与服务端才能算出同一个权限状态，
+            // 否则会出现「界面显示无权限、后端却放行」的显示与执行相反。
+            permissions: sessionPermissionsPayload(row.email, row.permissions),
           };
         },
       }),
@@ -85,11 +85,7 @@ export function createAuth(env: Env) {
             token.role = token.role ?? effectiveRole(row.role, row.email);
             token.permissions =
               token.permissions ??
-              serializePermissions(
-                isMainAdmin(row.email)
-                  ? [...PERMISSIONS]
-                  : parsePermissions(row.permissions),
-              );
+              sessionPermissionsPayload(row.email, row.permissions);
           }
         }
         return token;
