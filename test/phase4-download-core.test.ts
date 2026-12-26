@@ -177,7 +177,10 @@ test("保护项 2 Last-Modified 必须是上游对象的真实 mtime，而不是
   assert.ok(Number.isFinite(lmMs), "Last-Modified 必须是合法 HTTP 日期");
 
   // 上游对象的 mtime 由假 S3 写入时设定（写即更新 mtime）
-  const obj = [...s3A.objects.values()][0];
+  // 注意：必须按**本次上传的对象 key** 定位，不能取对象列表的第一个
+  // （全量套件里同一个假 S3 上还有别的用例留下的对象）。
+  const key = (sqlite.prepare("SELECT r2_key FROM files WHERE id = ?").get(id) as any).r2_key;
+  const obj = s3A.objects.get(`bucket-a/${key}`);
   assert.ok(obj?.lastModified, "假 S3 必须记录对象 mtime");
   // HTTP 日期只有**秒级**精度，所以允许秒内误差，但必须落在同一秒上
   const delta = Math.abs(lmMs - (obj.lastModified as Date).getTime());
