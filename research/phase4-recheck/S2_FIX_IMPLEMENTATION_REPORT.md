@@ -97,6 +97,37 @@ ALTER TABLE `users` ADD `permissions` text DEFAULT '[]' NOT NULL;
 | S-1 的修复（Class B POST 权限） | 未改动该文件；F5 用例专门断言其未被波及 | ✅ |
 | RBAC 表结构 | 未新增权限项、未改 schema | ✅ |
 
+### 2.4 仓库级配套变更（非功能性）：根 `.gitattributes`
+
+**问题**：本仓库 `core.autocrlf=true` 且原先没有根 `.gitattributes`。同一份文件在
+Windows 工作区可能是 CRLF、在仓库 blob 里是 LF，导致 `SHA256SUMS.txt` 里记录的
+**源文件哈希无法在全新检出后复算**——实测 34 项里有 **7 项不符**。
+
+**做法**（提交 `6353ab3`）：新增根 `.gitattributes`，把本轮交付实际改动过的
+**12 个源文件** + `.gitattributes` 自身声明为 `text eol=lf`：
+
+```
+.gitattributes                   text eol=lf
+app/admin/users/page.tsx         text eol=lf
+app/settings/page.tsx            text eol=lf
+app/api/admin/users/**           text eol=lf
+app/api/admin/usage/class-b/route.ts text eol=lf
+lib/permissions.ts               text eol=lf
+lib/auth.ts                      text eol=lf
+lib/wallpaper.tsx                text eol=lf
+test/helpers/auth-session.ts     text eol=lf
+test/phase4-permission-auth.test.ts     text eol=lf
+test/phase4-permission-semantics.test.ts text eol=lf
+test/class-b-monitor.test.ts      text eol=lf
+test/phase4-combined.test.ts      text eol=lf
+```
+
+> `app/api/admin/users/[id]/...` 在 `.gitattributes` 中按 gitignore 规则会被当成
+> **字符类**（`[id]` = 单字符 i 或 d），因此统一用 `app/api/admin/users/**` 覆盖。
+
+**影响边界**：只改变这些文件在**工作区**的行尾呈现；**仓库内 blob 内容不变**
+（`git ls-files --eol` 显示 blob 本来就是 LF），`git diff` 无变化，无功能影响。
+
 ---
 
 ## 3. 三个关键设计决策

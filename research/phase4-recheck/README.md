@@ -51,6 +51,7 @@
 | Docker 真 Linux 全链路 | **216/216**，`NPM_CI/TYPECHECK/TEST/NEXT_BUILD/OPENNEXT_EXIT=0` | `.audit/phase4/recheck-linux-integration.log` |
 | 迁移 / 快照链 / `_journal.json` | **零改动**；链 15 条 0 断链；`generate` → `No schema changes` | `.audit/phase4/snapshot-chain-verify.txt` |
 | 下载核心相关文件 | **零 diff** | `git diff --stat` |
+| SHA256 清单 | **35 项**逐项复算 `checked=35 mismatch=0 missing=0`；全新检出复验见下 | `research/phase4-recheck/SHA256SUMS.txt` |
 | B2 额度消耗 | **0 字节 / 0 次 Class B / 0 个对象删除** | — |
 | 生产环境接触 | **0 次** | — |
 
@@ -77,6 +78,9 @@
  lib/wallpaper.tsx                             |   6 +-     (6/6)
  test/helpers/auth-session.ts                  |  23 ++-    (23/1)  ← 新增 actAsUserId
  test/phase4-permission-semantics.test.ts      | 484 ++++++ (484/0)  ← 新增 26 例
+
+# 仓库级配套变更（提交 6353ab3）：行尾锁定，保证 SHA256 清单可复算
+ .gitattributes                                |  24 ++++++ ← 把清单覆盖的 12 个源文件钉死 LF
 ```
 
 **未新增权限项，未改动 RBAC 表结构，未改动任何其它路由。**

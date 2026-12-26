@@ -1,19 +1,23 @@
 # 第四阶段复审交付物 SHA256 校验清单
-# 生成时间: 2026-12-26 14:26:49 +08:00
+# 生成时间: 2026-12-26 14:32:07 +08:00
 # 格式: <sha256>  <相对仓库根目录的路径>
 # 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase4-recheck/SHA256SUMS.txt
 #          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
 # 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
-#          因此在 Windows 上重新检出后哈希仍一致，无需关闭 core.autocrlf。
+#          仓库根 .gitattributes 把本清单覆盖的 12 个源文件也固定为 LF；
+#          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
 
 # ---------- 复审交付报告 (4 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
-62a40769d2a80e29653464361715b2b05e2153505ce0565af109246959e68840  research/phase4-recheck/README.md
+ca362c986f5856d5ff256d4e02536014e2acf1684d6cd6d04cfeee26cb823cdf  research/phase4-recheck/README.md
 42e2b6e7a300ebd4967e149bc510ee7140bd635fe0befdc17398fc89700afad8  research/phase4-recheck/S1_S6_FIX_RECHECK_REPORT.md
-1b40c127c63bf4f43012032a805d71f2ffc915f174a73753248f5679c3e012c3  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
+f9ea794d0c0af89f7833eb59ef2c0dab320daa62c43606daf3efeb82d11d3e49  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
 8dcb7a3d1230add920b7baace1993e672691bb4592a0a7cfd78e566ad45cde30  research/phase4-recheck/S2_PERMISSION_FAIL_OPEN_ANALYSIS.md
 
 # ---------- 交付目录支持文件 ----------
 dc46142f585433ebf96f6c2bd65ee7e166a38fbb7f0343a75823496bf73ae222  research/phase4-recheck/.gitattributes
+
+# ---------- 仓库根 .gitattributes（行尾锁定，决定上面各文件在全新检出下的字节）----------
+3dc77916cd780ae66e30017dddd7a9c0f63086741052b7b9743be1f5b125eca2  .gitattributes
 
 # ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
 f9da60ea3d2970e04302ac2e815d396afe25a96b7a880dc3d8616de31c7c09cb  .audit/phase4/s1-red-green-verification.log
@@ -33,17 +37,17 @@ d1f82f8d6de79235fd969f1a9443d94a14b0d89814a4287b6c20e2c4d8d01f44  .audit/phase4/
 f5a084e4e26714f2e254096d6206c73d0309c1f4210b981d0464f2baa88c585d  .audit/phase4/restore-s1.ps1
 
 # ---------- 本轮改动的源文件（相对仓库根）----------
-d62c3099fe56327dc954df9df8feaf9f84ae775bf6564264f85fbd47164895fb  app/api/admin/usage/class-b/route.ts
+8c801c4aed9f6a73116c3d9afeadbb1d54edd0953fbbe519ee2761db496d0c04  app/api/admin/usage/class-b/route.ts
 397b7c1b1a6da81d06fb76af6a2b01bd314d6e402ad8c9de947c062ddd69291e  test/helpers/auth-session.ts
 01323bf993065600a793fe511e5a5c7501d405873d145f97cbb6aab52858b8ab  test/phase4-permission-auth.test.ts
-d7c95f4bee5e2009decaf81b8fd643da6ac7610108c4aff06fe78532fe24ac75  test/class-b-monitor.test.ts
-83475339aaa7d4da8dcca842909885d1925457f2bffa04c768375379afab5799  test/phase4-combined.test.ts
+facde99849a0d40d60c95e317148f952d2ca3d67da854bb4268e07a12bcacbd2  test/class-b-monitor.test.ts
+67bd5aa5eecb94f885ca0844bbf48d1e57b0d71a453c912cab51e99948d59438  test/phase4-combined.test.ts
 2d2c4afed6d836c945e29d337438b60fd505ccadb1b82fb46a9d56071f69ab11  lib/permissions.ts
 8ded858a8274cc628af746880a886052c3d9179d09b34246cea037b715621f37  lib/auth.ts
 376b19c44f451d04e11134ce8e799771e9da89ba9017ec95d04437d822457828  lib/wallpaper.tsx
-c1fc290d3345e1b850e93a6379bc10ad9b1cf2652ba2668ce29dbc57d80b514f  app/admin/users/page.tsx
-bdf7a8040d2f0788066a25289a6574100702e446edfac80466198b9771826d8a  app/settings/page.tsx
+a94e1b765839046a849af251efdd2990b1acab35f7ba10809bc3105ba375e573  app/admin/users/page.tsx
+06905d6f41836da1d4d33e0fd914441767f648acb2ac992168ba1b6816b03894  app/settings/page.tsx
 24fdbef0bb9cf6ef7ce9dd2fe6e1d6475c6eb7936c0767de83d4ebc3e73de69f  app/api/admin/users/route.ts
-578df320296b1a0a36b2c17e748cf55aa6ae3d535ac3c77ff6974ea624b75fd4  app/api/admin/users/[id]/route.ts
-efb2a6d66a72ac0750f248089526e29afe1e74ec463a790f1f078d7ddc9acb4e  app/api/admin/users/[id]/permissions/route.ts
+00276b15e0454f181c904827124f21a8fced83bd19aa59b3bac3f253f0954bbb  app/api/admin/users/[id]/route.ts
+201316594ba064176fd163ccc007ad15f8a1900d7158039a6c50b873297e5da3  app/api/admin/users/[id]/permissions/route.ts
 7315dba5800d3e3dd258989ef55ecd681bcae2d8ff0b2140613de1c9de24aae1  test/phase4-permission-semantics.test.ts
