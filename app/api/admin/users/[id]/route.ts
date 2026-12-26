@@ -12,9 +12,22 @@ import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
-type Action = "ban" | "unban" | "promote" | "demote" | "set_quota";
+type Action =
+  | "ban"
+  | "unban"
+  | "promote"
+  | "demote"
+  | "set_quota"
+  | "set_download_quota";
 
-const ACTIONS: readonly Action[] = ["ban", "unban", "promote", "demote", "set_quota"];
+const ACTIONS: readonly Action[] = [
+  "ban",
+  "unban",
+  "promote",
+  "demote",
+  "set_quota",
+  "set_download_quota",
+];
 
 export async function POST(
   req: Request,
@@ -28,6 +41,8 @@ export async function POST(
   const body = (await req.json().catch(() => null)) as {
     action?: Action;
     quotaBytes?: number;
+    /** 每日下载流量配额（字节）：null = 不限 */
+    downloadQuotaBytes?: number | null;
     /** 提升为管理员时可同时指定权限；省略则按「显式无权限」处理。 */
     permissions?: string[];
   } | null;
@@ -49,7 +64,10 @@ export async function POST(
   // 主管理员防暴政：封禁 / 降级 / 调整配额一律拦截（邮箱为准，不依赖 role 字段是否被误改）
   if (
     isMainAdmin(target.email) &&
-    (action === "ban" || action === "demote" || action === "set_quota")
+    (action === "ban" ||
+      action === "demote" ||
+      action === "set_quota" ||
+      action === "set_download_quota")
   ) {
     return NextResponse.json(
       { error: "main_admin_protected" },
@@ -80,6 +98,34 @@ export async function POST(
       quotaBytes,
     });
     return NextResponse.json({ ok: true, quotaBytes });
+  }
+
+  if (action === "set_download_quota") {
+    // null = 不限（清空限额）；数字 = 每日可下载字节数
+    const raw = body?.downloadQuotaBytes;
+    const downloadQuotaBytes =
+      raw === null || raw === undefined
+        ? null
+        : Math.floor(Number(raw));
+    if (
+      downloadQuotaBytes !== null &&
+      (!Number.isFinite(downloadQuotaBytes) || downloadQuotaBytes < 0)
+    ) {
+      return NextResponse.json({ error: "invalid_download_quota" }, { status: 400 });
+    }
+    await db
+      .update(users)
+      .set({ downloadQuotaBytes })
+      .where(eq(users.id, params.id))
+      .run();
+    await writeAuditLog(
+      e,
+      actor,
+      AUDIT_ACTIONS.userDownloadQuotaUpdate,
+      params.id,
+      { targetEmail: target.email, downloadQuotaBytes },
+    );
+    return NextResponse.json({ ok: true, downloadQuotaBytes });
   }
 
   if (action === "ban" || action === "unban") {

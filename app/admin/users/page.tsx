@@ -26,6 +26,12 @@ type AdminUser = {
   isMainAdmin: boolean;
   usedBytes: number;
   quotaBytes: number;
+  /** 每日下载流量配额（字节）；null = 不限 */
+  downloadQuotaBytes: number | null;
+  /** 当日（UTC）已计入的下载字节数 */
+  downloadUsedToday: number;
+  /** 当日用量的 UTC 日期键 */
+  downloadUsageDay: string;
   permissions: Permission[];
   /**
    * 权限状态四态（第四阶段安全审计 S-2）：
@@ -46,6 +52,7 @@ const ERROR_TEXT: Record<string, string> = {
   cannot_ban_self: "不能封禁自己",
   cannot_demote_self: "不能取消自己的管理员权限",
   user_not_found: "用户不存在",
+  invalid_download_quota: "每日下载配额数值无效",
   forbidden: "无权限",
   unauthorized: "登录状态已失效，请重新登录",
 };
@@ -70,6 +77,10 @@ export default function AdminUsersPage() {
   const [quotaTarget, setQuotaTarget] = useState<AdminUser | null>(null);
   const [quotaGb, setQuotaGb] = useState("");
   const [quotaBusy, setQuotaBusy] = useState(false);
+  // 每日下载流量配额（与存储配额分开保存，避免一次操作只落一半）
+  const [dlQuotaGb, setDlQuotaGb] = useState("");
+  const [dlQuotaUnlimited, setDlQuotaUnlimited] = useState(true);
+  const [dlQuotaBusy, setDlQuotaBusy] = useState(false);
   // 权限设置弹窗（仅主管理员）：按模块 无/只读/读写 + 壁纸独立开关
   const [permTarget, setPermTarget] = useState<AdminUser | null>(null);
   const [permLevels, setPermLevels] = useState<Record<ModuleKey, ModuleLevel>>({
@@ -128,6 +139,13 @@ export default function AdminUsersPage() {
   function openQuota(u: AdminUser) {
     setQuotaTarget(u);
     setQuotaGb((u.quotaBytes / 1024 / 1024 / 1024).toString());
+    // 下载配额为 null = 不限；否则换算成 GB 供编辑
+    setDlQuotaUnlimited(u.downloadQuotaBytes === null);
+    setDlQuotaGb(
+      u.downloadQuotaBytes === null
+        ? ""
+        : (u.downloadQuotaBytes / 1024 / 1024 / 1024).toString(),
+    );
   }
 
   async function saveQuota() {
@@ -151,6 +169,39 @@ export default function AdminUsersPage() {
     }
     setQuotaTarget(null);
     setMessage("配额已更新，实时生效");
+    void load();
+  }
+
+  async function saveDownloadQuota() {
+    if (!quotaTarget) return;
+    // 「不限」→ null；否则按 GB 换算成字节
+    let downloadQuotaBytes: number | null = null;
+    if (!dlQuotaUnlimited) {
+      const gb = Number(dlQuotaGb);
+      if (!Number.isFinite(gb) || gb < 0) {
+        setMessage("请输入有效的每日下载配额（GB）");
+        return;
+      }
+      downloadQuotaBytes = Math.floor(gb * 1024 * 1024 * 1024);
+    }
+    setDlQuotaBusy(true);
+    const res = await fetch(`/api/admin/users/${quotaTarget.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "set_download_quota", downloadQuotaBytes }),
+    });
+    setDlQuotaBusy(false);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "下载配额更新失败");
+      return;
+    }
+    setQuotaTarget(null);
+    setMessage(
+      downloadQuotaBytes === null
+        ? "已取消每日下载限额（不限）"
+        : "每日下载限额已更新，实时生效",
+    );
     void load();
   }
 
@@ -295,6 +346,12 @@ export default function AdminUsersPage() {
                     {u.isMainAdmin
                       ? `${(u.usedBytes / 1024 / 1024 / 1024).toFixed(2)} GB / 无限制`
                       : `${formatBytes(u.usedBytes)} / ${(u.quotaBytes / 1024 / 1024 / 1024).toFixed(0)} GB`}
+                    <span className="block text-[11px] text-ink-400">
+                      今日下载 {formatBytes(u.downloadUsedToday)}
+                      {u.downloadQuotaBytes === null
+                        ? "（不限）"
+                        : ` / ${formatBytes(u.downloadQuotaBytes)}`}
+                    </span>
                   </span>
 
                   <span className="text-[12px]">
@@ -403,6 +460,59 @@ export default function AdminUsersPage() {
                 className="h-9 px-4 rounded-md border border-hairline bg-white text-[13px] text-ink-700 hover:bg-ink-50 transition"
               >
                 取消
+              </button>
+            </div>
+
+            {/* 每日下载流量配额：与存储配额是两个独立维度，分开保存 */}
+            <div className="mt-5 pt-4 border-t border-hairline">
+              <div className="text-[13px] font-medium text-ink-900 mb-1">
+                每日下载流量配额
+              </div>
+              <div className="text-[12px] text-ink-500 mb-2">
+                按 UTC 日重置（与 B2 配额重置时刻对齐）。
+                当日已下载 {formatBytes(quotaTarget.downloadUsedToday)}
+                {quotaTarget.downloadQuotaBytes !== null && (
+                  <>
+                    {" "}
+                    / 限额 {formatBytes(quotaTarget.downloadQuotaBytes)}
+                  </>
+                )}
+                <span className="text-ink-400">
+                  {" "}
+                  （{quotaTarget.downloadUsageDay}）
+                </span>
+              </div>
+              <label className="flex items-center gap-2 mb-2">
+                <input
+                  type="checkbox"
+                  checked={dlQuotaUnlimited}
+                  onChange={(e) => setDlQuotaUnlimited(e.target.checked)}
+                  className="size-3.5"
+                />
+                <span className="text-[12px] text-ink-600">不限（默认）</span>
+              </label>
+              {!dlQuotaUnlimited && (
+                <label className="block mb-1">
+                  <span className="text-[12px] text-ink-500">
+                    每日可下载（GB）
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    value={dlQuotaGb}
+                    onChange={(e) => setDlQuotaGb(e.target.value)}
+                    className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
+                  />
+                </label>
+              )}
+              <button
+                onClick={() => void saveDownloadQuota()}
+                disabled={dlQuotaBusy}
+                className="mt-3 w-full h-9 rounded-md bg-ink-950 text-white text-[13px] font-medium transition hover:bg-ink-800 disabled:opacity-60 inline-flex items-center justify-center gap-2"
+              >
+                {dlQuotaBusy && <Loader2 className="size-3.5 animate-spin" />}
+                保存下载配额
               </button>
             </div>
           </motion.div>

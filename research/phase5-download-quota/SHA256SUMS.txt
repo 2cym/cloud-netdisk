@@ -1,0 +1,42 @@
+# 每日下载流量配额功能 · 交付物 SHA256 校验清单
+# 生成时间: 2026-12-26 14:59:25 +08:00
+# 格式: <sha256>  <相对仓库根目录的路径>
+# 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase5-download-quota/SHA256SUMS.txt
+#          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
+# 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
+#          仓库根 .gitattributes 把本清单覆盖的源码也固定为 LF；
+#          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
+
+# ---------- 交付报告 (2 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
+e065cb1e1c769e9649013154a33d207c407080c8899353e0177e2f28a9c9ebae  research/phase5-download-quota/DOWNLOAD_QUOTA_FEATURE_REPORT.md
+a5745ab0860f2dff009b3237260202fafc6603ba88d03786df5f13bc393a8c0f  research/phase5-download-quota/README.md
+
+# ---------- 交付目录支持文件 ----------
+0870fc52e3e8eb521f53b2f84a7faad08b5d0fa42b880526a507732c79175f6a  research/phase5-download-quota/.gitattributes
+
+# ---------- 仓库根 .gitattributes（行尾锁定，决定上面各文件在全新检出下的字节）----------
+5f8e1ae0b55b80e461611b8a8ef791c8051fd48335222474b85a7538954b4c6b  .gitattributes
+
+# ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
+6bd682644b52d45abec943c388c1eeeb35ec95ad60bbaeda6568febc59d131bf  .audit/phase4/dq-red-green-verification.log
+a4843c825e701978399c8107a996db18087e83b2c7b288a51a051eb9f7dae055  .audit/phase4/run-dq-red-green.ps1
+fc4a6ab56669742690578ccfd21b480c1496b632cf27a54844513f71951052a5  .audit/phase4/dq-sql-probe.ts
+76f7654d45d688e3eda520dc5e3361d771157b97bf80448074040583c30b74fc  .audit/phase4/recheck-windows-regression.log
+0f33a2400edb530a54aaf65fad48b336f33d1afb7499b9c7afb9ecb60ae37681  .audit/phase4/recheck-linux-integration.log
+6899b2080d48cb73cc9ef6aade3e9af47b4e6fa1c8569057fe42234957b99ead  .audit/phase4/snapshot-chain-verify.txt
+
+# ---------- 本轮新增/改动的源文件（相对仓库根）----------
+54d35a0b6f13488129c7c40bf5f0dd6c01d75618b9cff5532aba5795a143d800  lib/download-quota.ts
+88ddf31a846321d54f9160a58c355c296e144471432fd1516df5163f5b11e60b  drizzle/schema.ts
+c5f861832bc206235e8c6c67bb955f3105d0665c166b18d91603698ab4c16946  drizzle/migrations/0015_tiny_zzzax.sql
+14b257a19b9202af5b2a6fac5a75bfe4e2c75a54d7f8b6dac36f6650457e8808  app/api/download/[id]/route.ts
+0228bf96d6375fadafb310a0981fe3950fd4d758217403b19419677105a6bd70  app/api/download/folder/[id]/route.ts
+4b4bcc2e7dae06f6e2abb9529efe5bd373ec1c9ec1c52e784315cffdfab7734a  app/api/s/[token]/download/route.ts
+9061a4f806b8239a4184cec1d44843334de71b578687d53b91cdeb4614ac804b  app/api/open/download/[id]/route.ts
+4ff31d9e3d4581cbe7b9be2115dc020b7938d17200bfb1cc79cc7f2ac1a1c3b2  lib/webdav/handler.ts
+d1673258ed6df32a1391ab51db883780137eb60aa7e4e5d83c83b57fcfa78373  app/api/admin/users/route.ts
+ce4f17a78f1a688f317470a1d93262f59ed97063c6469c690dbb8f4f01fd8c0e  app/api/admin/users/[id]/route.ts
+7860e1d61fd9e6a891a076f7fb1256d61eb38f92f8a84e9f9ff88c0cd38062f0  app/admin/users/page.tsx
+fb3c76fad5eb40a89a0718db7d0cbac974e99b3344a4ffd1fe60ba06ab5b1926  lib/audit.ts
+16b67cd01d2fce6a44206f6cb05d98697ab5871b6252da9dc18a57881df1289a  test/download-quota.test.ts
+fbed66991f4d1a35a10868aaba60dfcb80d2cf42429626c7627b37a79f68ff25  docs/pre-deploy-decisions.md

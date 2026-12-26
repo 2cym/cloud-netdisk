@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
-import { files, shares } from "@/drizzle/schema";
+import { files, shares, users } from "@/drizzle/schema";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
@@ -13,6 +13,14 @@ import {
   rangeNotSatisfiable,
 } from "@/lib/download-response";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  expectedDownloadBytes,
+  releaseDownloadQuota,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
 import {
   readCookie,
   shareUnlockCookieName,
@@ -97,17 +105,52 @@ export async function GET(
     throw err;
   }
 
+  // ---- 配额预扣：按**分享所有者**计费 ----
+  // 分享下载消耗的是所有者账号的 B2 额度（流量最终都记在所有者头上），
+  // 所以额度必须扣在 share.userId 上，而不是访客身上（访客可能根本没有账号）。
+  const owner = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, share.userId))
+    .get();
+
+  const chargedBytes = expectedDownloadBytes(range, file.size);
+  const reserve = await reserveDownloadQuota(
+    db,
+    share.userId,
+    owner?.email,
+    chargedBytes,
+  );
+  if (!reserve.ok) {
+    return NextResponse.json(
+      {
+        error: DOWNLOAD_QUOTA_ERROR,
+        used: reserve.used,
+        quota: reserve.quota,
+      },
+      {
+        status: DOWNLOAD_QUOTA_STATUS,
+        headers: { "Retry-After": String(secondsUntilUtcMidnight()) },
+      },
+    );
+  }
+
   const upstream = await storage.getObject(file.r2Key, range);
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     // 与主下载口同一套映射：上游拒绝/故障不能报成「文件不存在」
+    await releaseDownloadQuota(db, share.userId, chargedBytes);
     return await upstreamFailureResponse(upstream);
   }
 
   // If-Range 前置条件：客户端续传的那份已经过期 → 412（不计数）
   const precondition = checkIfRange(req, upstream);
-  if (precondition) return precondition;
+  if (precondition) {
+    await releaseDownloadQuota(db, share.userId, chargedBytes);
+    return precondition;
+  }
 
   if (upstream.status === 416) {
+    await releaseDownloadQuota(db, share.userId, chargedBytes);
     return rangeNotSatisfiable(file.size, upstream);
   }
 

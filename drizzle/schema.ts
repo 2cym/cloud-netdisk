@@ -18,6 +18,9 @@ export const users = sqliteTable("users", {
   isBanned: integer("is_banned", { mode: "boolean" }).notNull().default(false),
   // 存储配额（字节），默认 1GB；主管理员在代码层豁免，此值仅作展示
   quotaBytes: integer("quota_bytes").notNull().default(1073741824),
+  // 每日下载流量配额（字节）：null = 不限（存量账号默认不设限，行为零变化）；
+  // 主管理员在代码层豁免，见 lib/download-quota.ts
+  downloadQuotaBytes: integer("download_quota_bytes"),
   // 细粒度权限（RBAC）：JSON 字符串数组，见 lib/permissions.ts；空数组 = 旧版管理员默认全权限
   permissions: text("permissions").notNull().default("[]"),
   // 开放 API 令牌（Bearer），形如 sk_xxx；首次调用 /api/open/login 时生成并长期复用
@@ -341,3 +344,37 @@ export const b2AlertState = sqliteTable("b2_alert_state", {
 });
 
 export type B2AlertStateRow = typeof b2AlertState.$inferSelect;
+
+/**
+ * 每用户每日下载流量用量（UTC 日）。
+ *
+ * 用途：给每个用户一个「每日可下载字节数」的上限，直接压住 B2 的
+ * Class B / 下载带宽配额（B2 的日配额在 00:00 GMT 重置，与本表的
+ * UTC 日口径对齐，两个数字可以直接对照）。
+ *
+ * 计量口径与 B2 一致：**按实际请求的字节数计**，重复下载同一段会重复计入
+ * （B2 侧同样会重复消耗额度）。断点续传的分段各段不重叠，因此分段下载
+ * 的总计入量等于文件大小，不会重复计费。
+ *
+ * 注意：直传（302 预签名）路径由浏览器直接向 B2 取数，应用看不到真实字节，
+ * 只能按文件大小**估算**该次请求的字节；中转路径按响应实际长度计入。
+ */
+export const downloadQuotaUsage = sqliteTable(
+  "download_quota_usage",
+  {
+    /** 所属用户 */
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** UTC 日期，形如 2026-12-26（与 B2 配额重置时刻对齐） */
+    day: text("day").notNull(),
+    /** 当日已计入的下载字节数 */
+    bytes: integer("bytes").notNull().default(0),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.userId, t.day] }),
+    dayIdx: index("idx_download_quota_usage_day").on(t.day),
+  }),
+);
+
+export type DownloadQuotaUsageRow = typeof downloadQuotaUsage.$inferSelect;
