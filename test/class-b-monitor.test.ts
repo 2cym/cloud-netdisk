@@ -428,8 +428,10 @@ test("集成：官方读数缺失时退回应用估算，并明确标注来源",
   }
 });
 
-test("集成：未登录 / 无权限时管理 API 拒绝访问", async () => {
-  // 这里的鉴权替身恒定返回管理员，因此改测「接口存在且不泄露密钥字段」
+test("集成：管理 API 快照不泄露密钥字段（401/403 拒绝路径的真实覆盖见 phase4-permission-auth.test.ts）", async () => {
+  // 本用例的鉴权替身恒为管理员，因此只验证「快照不泄露密钥字段」。
+  // 未登录 → 401、只读管理员写入 → 403 等拒绝分支，
+  // 由 test/phase4-permission-auth.test.ts 用可切换角色的替身真实执行。
   const res = await usageRoute.GET();
   const body = (await res.json()) as any;
   const text = JSON.stringify(body);

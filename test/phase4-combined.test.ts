@@ -455,8 +455,10 @@ test("J11 历史数据兼容：迁移前就存在的文件，迁移后仍按原�
   assert.equal(await res.text(), "legacy");
 });
 
-test("J12 Class B 管理 API 权限：非管理员被拒", async () => {
-  // 鉴权替身恒为管理员，这里只验证接口存在且不泄露敏感字段
+test("J12 Class B 管理 API：返回快照且不泄露敏感字段（401/403 拒绝路径见 phase4-permission-auth.test.ts）", async () => {
+  // 鉴权替身恒为管理员，这里只验证接口存在且不泄露敏感字段。
+  // 未登录 → 401、只读管理员 POST → 403 等拒绝分支，
+  // 由 test/phase4-permission-auth.test.ts 用可切换角色的替身真实执行。
   const res = await usageRoute.GET();
   assert.equal(res.status, 200);
   const text = JSON.stringify(await res.json());

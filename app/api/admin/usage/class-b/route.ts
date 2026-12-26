@@ -19,8 +19,14 @@ export const runtime = "nodejs";
  * - POST → action=record_official：录入 B2 控制台读数（官方计量）
  *         action=evaluate：跑一次评估并按去重规则落告警
  *
- * 权限沿用「存储节点（只读）」：用量数据与节点配置同属存储运维范畴，
- * 且不新增权限项（避免为了监控改动 RBAC 表结构）。
+ * 权限（读写分离）：
+ * - GET  用 `manage_nodes_read`（只读管理员可查看用量快照）；
+ * - POST 用 `manage_nodes_write`——POST 会**写库**（b2_official_counters /
+ *   b2_alert_state / b2_alert_events），必须具备写权限。
+ *
+ * 修复记录（第四阶段安全审计 S-1）：此前 POST 误用 `manage_nodes_read`，
+ * 导致只读管理员可以写入官方计量表（按 day 主键覆盖式），污染唯一与账单
+ * 对齐的数据源，使告警判级失真。现已与全仓库其它管理写接口保持一致。
  */
 export async function GET() {
   const authz = await requirePermission("manage_nodes_read");
@@ -31,7 +37,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const authz = await requirePermission("manage_nodes_read");
+  const authz = await requirePermission("manage_nodes_write");
   if (!authz.ok) return authz.response;
   const { env } = await getCloudflareContext({ async: true });
   const e = env as unknown as Env;
