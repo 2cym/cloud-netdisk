@@ -1,27 +1,30 @@
-﻿# 第四阶段复审交付物 SHA256 校验清单
-# 生成时间: 2026-12-26 14:04:32 +08:00
+# 第四阶段复审交付物 SHA256 校验清单
+# 生成时间: 2026-12-26 14:26:49 +08:00
 # 格式: <sha256>  <相对仓库根目录的路径>
 # 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase4-recheck/SHA256SUMS.txt
 #          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
 # 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
 #          因此在 Windows 上重新检出后哈希仍一致，无需关闭 core.autocrlf。
 
-# ---------- 复审交付报告 (3 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
-08325350c90a1cfe1d2c26a91001c3b97e859377073b37a36bee78d145e83b90  research/phase4-recheck/README.md
-4e73956b9fe6c5b0a94ef652e57f39f53b84758266c08e5124046cef67e0e678  research/phase4-recheck/S1_S6_FIX_RECHECK_REPORT.md
-6b0c55a63959140d2ab006c898c96087249417bbe3a38342457f3360f0f17420  research/phase4-recheck/S2_PERMISSION_FAIL_OPEN_ANALYSIS.md
+# ---------- 复审交付报告 (4 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
+62a40769d2a80e29653464361715b2b05e2153505ce0565af109246959e68840  research/phase4-recheck/README.md
+42e2b6e7a300ebd4967e149bc510ee7140bd635fe0befdc17398fc89700afad8  research/phase4-recheck/S1_S6_FIX_RECHECK_REPORT.md
+1b40c127c63bf4f43012032a805d71f2ffc915f174a73753248f5679c3e012c3  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
+8dcb7a3d1230add920b7baace1993e672691bb4592a0a7cfd78e566ad45cde30  research/phase4-recheck/S2_PERMISSION_FAIL_OPEN_ANALYSIS.md
 
 # ---------- 交付目录支持文件 ----------
 dc46142f585433ebf96f6c2bd65ee7e166a38fbb7f0343a75823496bf73ae222  research/phase4-recheck/.gitattributes
 
 # ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
 f9da60ea3d2970e04302ac2e815d396afe25a96b7a880dc3d8616de31c7c09cb  .audit/phase4/s1-red-green-verification.log
-53ea1e09368b2d0df9660bc051ccd20124d49b2bf15a71f1ddc5d273ff9f0973  .audit/phase4/recheck-windows-regression.log
-26eeca187c4ca4cc6f0998def7500e5a851cabfd512d9b130e69e02061408cc0  .audit/phase4/recheck-linux-integration.log
+eadade8d286594c6ba591ae6122495f3a8d2819bfdf14d8e4bd87f212d192594  .audit/phase4/s2-red-green-verification.log
+4dcf8cf02256250b9b8e2787760a380c6ac8d856e972009abcdfd51cda1eb881  .audit/phase4/recheck-windows-regression.log
+15b219ddf6197e5317293eeddde91e10042e95f9ff8412d5a276f51c82d1af49  .audit/phase4/recheck-linux-integration.log
 6899b2080d48cb73cc9ef6aade3e9af47b4e6fa1c8569057fe42234957b99ead  .audit/phase4/snapshot-chain-verify.txt
 65267ecb6bda4f6d00507c6577fb5f479618168cbe9fce8aefa5739793b64c69  .audit/phase4/s2-behavior-probe.txt
 d62c3099fe56327dc954df9df8feaf9f84ae775bf6564264f85fbd47164895fb  .audit/phase4/route.ts.fixed.bak
 b6b0c1f12add84c2a999114a6a9bdecbaae2ad046498ad818b64733d5557eb28  .audit/phase4/run-red-green.ps1
+ba0a2e317729543196d1f62268817fe2fe0a93e7dc4f5f5cbb3b62400b5bf12b  .audit/phase4/run-s2-red-green.ps1
 fa065d909dd61b2fb86e686786c9dcb60fb8bbba43d72324ca486bda625b0261  .audit/phase4/run-windows-recheck.ps1
 6d9a32caa56a03fe159dfac388d1f2f43eb39ae5cd2d6883a633a692e694a209  .audit/phase4/run-linux-recheck.ps1
 d1f82f8d6de79235fd969f1a9443d94a14b0d89814a4287b6c20e2c4d8d01f44  .audit/phase4/verify-snapshot-chain.cjs
@@ -31,7 +34,16 @@ f5a084e4e26714f2e254096d6206c73d0309c1f4210b981d0464f2baa88c585d  .audit/phase4/
 
 # ---------- 本轮改动的源文件（相对仓库根）----------
 d62c3099fe56327dc954df9df8feaf9f84ae775bf6564264f85fbd47164895fb  app/api/admin/usage/class-b/route.ts
-2276f3a8d4615bcad304864c5b97a721c17ea3c9e0bc6dcacf7044840de8bf87  test/helpers/auth-session.ts
+397b7c1b1a6da81d06fb76af6a2b01bd314d6e402ad8c9de947c062ddd69291e  test/helpers/auth-session.ts
 01323bf993065600a793fe511e5a5c7501d405873d145f97cbb6aab52858b8ab  test/phase4-permission-auth.test.ts
 d7c95f4bee5e2009decaf81b8fd643da6ac7610108c4aff06fe78532fe24ac75  test/class-b-monitor.test.ts
 83475339aaa7d4da8dcca842909885d1925457f2bffa04c768375379afab5799  test/phase4-combined.test.ts
+2d2c4afed6d836c945e29d337438b60fd505ccadb1b82fb46a9d56071f69ab11  lib/permissions.ts
+8ded858a8274cc628af746880a886052c3d9179d09b34246cea037b715621f37  lib/auth.ts
+376b19c44f451d04e11134ce8e799771e9da89ba9017ec95d04437d822457828  lib/wallpaper.tsx
+c1fc290d3345e1b850e93a6379bc10ad9b1cf2652ba2668ce29dbc57d80b514f  app/admin/users/page.tsx
+bdf7a8040d2f0788066a25289a6574100702e446edfac80466198b9771826d8a  app/settings/page.tsx
+24fdbef0bb9cf6ef7ce9dd2fe6e1d6475c6eb7936c0767de83d4ebc3e73de69f  app/api/admin/users/route.ts
+578df320296b1a0a36b2c17e748cf55aa6ae3d535ac3c77ff6974ea624b75fd4  app/api/admin/users/[id]/route.ts
+efb2a6d66a72ac0750f248089526e29afe1e74ec463a790f1f078d7ddc9acb4e  app/api/admin/users/[id]/permissions/route.ts
+7315dba5800d3e3dd258989ef55ecd681bcae2d8ff0b2140613de1c9de24aae1  test/phase4-permission-semantics.test.ts
