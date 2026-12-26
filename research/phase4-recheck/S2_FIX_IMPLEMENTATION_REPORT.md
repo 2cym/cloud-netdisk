@@ -394,6 +394,31 @@ role=admin + granted              -> 精确匹配，写隐含读
 | `.audit/phase4/recheck-linux-integration.log` | Docker 真 Linux 全链路（216/216 + 3 个构建 EXIT=0） |
 | `.audit/phase4/snapshot-chain-verify.txt` | 快照链复核（15 条 0 断链） |
 | `test/phase4-permission-semantics.test.ts` | 新增 26 例语义测试 |
+| `research/phase4-recheck/SHA256SUMS.txt` | 35 项完整性清单（含 §2.4 的根 `.gitattributes`） |
+
+---
+
+## 12. 清单可复算性复验（全新检出）
+
+**为什么要复验**：`SHA256SUMS.txt` 里记录了本轮改动过的**源文件**哈希。如果不处理
+行尾，同一份文件在 Windows 工作区是 CRLF、在仓库 blob 里是 LF，全新检出后哈希必然
+不符——清单就成了「看起来有校验、实际不可复算」的摆设。
+
+**做法**（根 `.gitattributes`，见 §2.4）→ 全新检出后逐项复算：
+
+```powershell
+git worktree add --detach F:\cloud-wt-verify docs/phase4-recheck
+```
+
+在 `F:\cloud-wt-verify` 下按 `SHA256SUMS.txt` 逐项比对：
+
+| 项 | 结果 |
+|---|---|
+| 入库文件（4 份报告 + 2 份 `.gitattributes` + 14 个源文件） | **20 / 20 全部一致，mismatch = 0** |
+| `.audit/phase4/` 原始证据（15 个） | 全新检出中不存在 —— **按设计如此**：该目录被 `.gitignore` 排除（内含 `d1-backup.sql` 明文凭据，绝不可入库），清单中该段已注明「仅存于本机」；其哈希在工作区已复算通过（`checked=35 mismatch=0 missing=0`） |
+| 受覆盖文件的 CRLF 计数 | **21 个文件全部为 0**（纯 LF） |
+
+**含义**：清单在任何平台重新检出后都可复算；它不是一次性快照，而是可长期验证的锚点。
 
 ---
 

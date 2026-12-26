@@ -51,7 +51,7 @@
 | Docker 真 Linux 全链路 | **216/216**，`NPM_CI/TYPECHECK/TEST/NEXT_BUILD/OPENNEXT_EXIT=0` | `.audit/phase4/recheck-linux-integration.log` |
 | 迁移 / 快照链 / `_journal.json` | **零改动**；链 15 条 0 断链；`generate` → `No schema changes` | `.audit/phase4/snapshot-chain-verify.txt` |
 | 下载核心相关文件 | **零 diff** | `git diff --stat` |
-| SHA256 清单 | **35 项**逐项复算 `checked=35 mismatch=0 missing=0`；全新检出复验见下 | `research/phase4-recheck/SHA256SUMS.txt` |
+| SHA256 清单 | **35 项**逐项复算 `checked=35 mismatch=0 missing=0`；**全新检出复验：入库 20 项全部一致（mismatch=0）、21 个受覆盖文件 CRLF 计数全为 0**；15 个 `.audit/` 原始证据按设计不入库 | `research/phase4-recheck/SHA256SUMS.txt` |
 | B2 额度消耗 | **0 字节 / 0 次 Class B / 0 个对象删除** | — |
 | 生产环境接触 | **0 次** | — |
 
@@ -155,6 +155,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .audit\phase4\run-linux-rech
 # 迁移链复核
 node .audit\phase4\verify-snapshot-chain.cjs
 npx drizzle-kit generate
+
+# 清单可复算性复验（全新检出）
+git worktree add --detach F:\cloud-wt-verify docs/phase4-recheck
+#   → 在 F:\cloud-wt-verify 下逐项比对 SHA256SUMS.txt
+#   → 实测：入库 20 项全部一致（mismatch=0），21 个受覆盖文件 CRLF 计数全为 0
+git worktree remove --force F:\cloud-wt-verify
 ```
 
 ---

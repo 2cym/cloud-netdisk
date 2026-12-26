@@ -1,5 +1,5 @@
 # 第四阶段复审交付物 SHA256 校验清单
-# 生成时间: 2026-12-26 14:32:07 +08:00
+# 生成时间: 2026-12-26 14:32:54 +08:00
 # 格式: <sha256>  <相对仓库根目录的路径>
 # 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase4-recheck/SHA256SUMS.txt
 #          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
@@ -8,9 +8,9 @@
 #          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
 
 # ---------- 复审交付报告 (4 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
-ca362c986f5856d5ff256d4e02536014e2acf1684d6cd6d04cfeee26cb823cdf  research/phase4-recheck/README.md
+f72ebae67e2e2bc566b9053f3e3bebdae1e83ff14a2856caa9b0a48a420fba54  research/phase4-recheck/README.md
 42e2b6e7a300ebd4967e149bc510ee7140bd635fe0befdc17398fc89700afad8  research/phase4-recheck/S1_S6_FIX_RECHECK_REPORT.md
-f9ea794d0c0af89f7833eb59ef2c0dab320daa62c43606daf3efeb82d11d3e49  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
+3f7fc1a1f62791f90b523611bea40652d1a55813a21e368049cf65aa663bcd77  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
 8dcb7a3d1230add920b7baace1993e672691bb4592a0a7cfd78e566ad45cde30  research/phase4-recheck/S2_PERMISSION_FAIL_OPEN_ANALYSIS.md
 
 # ---------- 交付目录支持文件 ----------
