@@ -53,3 +53,8 @@ components/MoveDialog.tsx              text eol=lf
 lib/file-batch.ts                      text eol=lf
 components/BatchToolbar.tsx            text eol=lf
 test/file-batch.test.ts                text eol=lf
+
+# 第九阶段（运营权限与资源治理）A-1 修复及证据文件
+test/phase9-permission-fallback.test.ts text eol=lf
+.audit/phase4/p9-perm-probe.ts          text eol=lf
+.audit/phase4/p9-legacy-probe.ts        text eol=lf

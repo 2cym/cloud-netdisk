@@ -7,7 +7,7 @@ import { users, accounts, verificationTokens } from "@/drizzle/schema";
 import { verifyPassword } from "@/lib/crypto";
 import { effectiveRole, type Role } from "@/lib/roles";
 import {
-  serializePermissions,
+  serializePermissionAssignment,
   sessionPermissionsPayload,
 } from "@/lib/permissions";
 
@@ -68,7 +68,8 @@ export function createAuth(env: Env) {
           token.sub = user.id;
           token.role = user.role ?? "user";
           token.permissions =
-            (user.permissions as string | undefined) ?? serializePermissions([]);
+            (user.permissions as string | undefined) ??
+            serializePermissionAssignment([]);
         }
         // 老 token（本次升级前签发）没有 role/permissions：回填一次并写回 JWT
         if (token.sub && (!token.role || !token.permissions)) {
@@ -97,7 +98,8 @@ export function createAuth(env: Env) {
           // token 的索引签名是 unknown，这里显式收敛类型
           session.user.role = (token.role as Role | undefined) ?? "user";
           session.user.permissions =
-            (token.permissions as string | undefined) ?? serializePermissions([]);
+            (token.permissions as string | undefined) ??
+            serializePermissionAssignment([]);
         }
         return session;
       },

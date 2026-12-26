@@ -180,7 +180,7 @@ export function sessionPermissionsPayload(
   raw: string | null | undefined,
 ): string {
   if (isMainAdmin(email)) return serializePermissions([...PERMISSIONS]);
-  return raw ?? "[]";
+  return raw ?? serializePermissionAssignment([]);
 }
 
 type PermissibleUser = {
