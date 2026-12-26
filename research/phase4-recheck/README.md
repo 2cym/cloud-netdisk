@@ -4,7 +4,7 @@
 **授权**：第四阶段复审修复授权（S-1 + S-6 修复；S-2 单独分析）→ 后续继续修复指令
 **修复分支**：`fix/phase4-s1-s6-permissions`（基于 `audit/phase4-integration` @ `8553243`）
 —— S-1 / S-6 修复提交 `8fb9168`，S-2 修复提交 `53297fe`（两者在同一分支上依次叠加）
-**执行时间**：2026-12-26 13:47 – 14:25 (+08:00)
+**执行时间**：2026-12-26 13:47 – 14:39 (+08:00)
 **性质**：真实执行的修复 + 真实执行的验证；**本轮未执行任何生产操作**
 
 ---
@@ -45,10 +45,10 @@
 | 生产代码功能改动 | S-1：**1 行**；S-2：8 个文件 +275 / −42 | `git show --numstat` |
 | 新增测试 | **44 例**（S-6 鉴权矩阵 18 + S-2 权限语义 26） | `test/phase4-permission-auth.test.ts`、`test/phase4-permission-semantics.test.ts` |
 | 红测（S-1 缺陷态） | 18 例中恰好 **3 例失败**（POST 用例 2、3 + 静态护栏） | `.audit/phase4/s1-red-green-verification.log` |
-| 红测（S-2 缺陷态） | 26 例中 **9 例失败**（B3、B4、D1、E1、E2、E3、F2、G1、G2） | `.audit/phase4/s2-red-green-verification.log` |
+| 红测（S-2 缺陷态） | 26 例中 **9 例失败**（B3、B4、D1、E1、E2、E3、F2、G1、G2）；14:38:39 在**最终状态**上复跑，失败集完全一致 | `.audit/phase4/s2-red-green-verification.log` |
 | 绿测 | S-1 **18/18**、S-2 **26/26**；两份日志均含「文件逐字还原」校验 | 同上 |
-| Windows 全量回归 | **216/216**，`TYPECHECK_EXIT=0`，`TEST_EXIT=0`，`# skipped 0` | `.audit/phase4/recheck-windows-regression.log` |
-| Docker 真 Linux 全链路 | **216/216**，`NPM_CI/TYPECHECK/TEST/NEXT_BUILD/OPENNEXT_EXIT=0` | `.audit/phase4/recheck-linux-integration.log` |
+| Windows 全量回归 | **216/216**，`TYPECHECK_EXIT=0`，`TEST_EXIT=0`，`# skipped 0`（14:33:18，最终状态复跑） | `.audit/phase4/recheck-windows-regression.log` |
+| Docker 真 Linux 全链路 | **216/216**，`NPM_CI/TYPECHECK/TEST/NEXT_BUILD/OPENNEXT_EXIT=0`（14:38:28，最终状态复跑） | `.audit/phase4/recheck-linux-integration.log` |
 | 迁移 / 快照链 / `_journal.json` | **零改动**；链 15 条 0 断链；`generate` → `No schema changes` | `.audit/phase4/snapshot-chain-verify.txt` |
 | 下载核心相关文件 | **零 diff** | `git diff --stat` |
 | SHA256 清单 | **35 项**逐项复算 `checked=35 mismatch=0 missing=0`；**全新检出复验：入库 20 项全部一致（mismatch=0）、21 个受覆盖文件 CRLF 计数全为 0**；15 个 `.audit/` 原始证据按设计不入库 | `research/phase4-recheck/SHA256SUMS.txt` |
@@ -93,10 +93,18 @@
 分支                              提交        状态
 main                             ba7ec71     未动 ✅   origin/main 同为 ba7ec71，未推送 ✅
 audit/phase4-integration          8553243     未动
-fix/phase4-s1-s6-permissions      53297fe     本轮全部修复（S-1/S-6 = 8fb9168，S-2 = 53297fe），本地分支，未推送 ✅
-docs/phase4-recheck               <本轮提交>  复审报告（在 53297fe 之上）
+fix/phase4-s1-s6-permissions      本轮最终提交  与 docs/phase4-recheck 同指；本地分支，未推送 ✅
+docs/phase4-recheck               本轮最终提交  复审报告 + SHA256 清单
 docs/phase4-research              7559aa6     第四阶段 14 份审计报告
 ```
+
+本轮代码改动共 3 个提交（内容此后不再变化）：
+
+| 提交 | 内容 |
+|---|---|
+| `8fb9168` | S-1（Class B POST 权限）+ S-6（鉴权替身与 18 例矩阵） |
+| `53297fe` | S-2 权限语义四态模型 + 26 例语义测试 |
+| `6353ab3` | 根 `.gitattributes` 行尾锁定（清单可复算的前提） |
 
 工作树状态见提交记录。**未合并 main、未推送、未创建 PR、未执行任何生产操作。**
 

@@ -3,8 +3,9 @@
 - **授权**：第四阶段复审授权后的继续修复指令（「一直修复」）
 - **上游**：`S2_PERMISSION_FAIL_OPEN_ANALYSIS.md`（修复前的独立风险分析）
 - **分支**：`fix/phase4-s1-s6-permissions` @ `53297fe`（在 S-1/S-6 提交 `8fb9168` 之上叠加）
-- **执行时间**：2026-12-26 14:05 – 14:25 (+08:00)
-  —— 代码编辑 14:07:21 – 14:20:03；红绿验证日志 14:15:08；Windows 回归 14:20:18 起；Docker 真 Linux 回归 14:24:27 落盘
+- **执行时间**：2026-12-26 14:05 – 14:39 (+08:00)
+  —— 代码编辑 14:07:21 – 14:20:03；红绿验证 14:15:08，**最终状态复跑 14:38:39**；
+  Windows 回归 14:33:18 起；Docker 真 Linux 回归 14:38:28 落盘
 - **性质**：真实执行的修复 + 真实执行的红绿验证 + 真实执行的双链路回归
 - **生产环境接触**：**0 次**
 
@@ -242,13 +243,30 @@ GREEN_EXIT=0
 
 **判别力说明**：失败的 9 例精确覆盖三条触发路径与两个 fail-closed 分支；其余 17 例（含主管理员、普通用户、legacy-unset 兼容、S-1 联动）**在缺陷态下仍通过**，说明新用例没有制造假阳性，也没有把既有正确行为误判为失败。
 
+### 5.1 最终状态复跑（14:38:39）
+
+仓库根 `.gitattributes` 引入后（见 §2.4），在**最终代码状态**上重跑同一脚本，结论完全一致：
+
+```
+时间: 2026-12-26 14:38:39 +08:00
+not ok  5 - B3    not ok  6 - B4    not ok 12 - D1
+not ok 16 - E1    not ok 17 - E2    not ok 18 - E3
+not ok 20 - F2    not ok 24 - G1    not ok 25 - G2
+# tests 26 / # pass 17 / # fail 9   RED_EXIT=1
+# tests 26 / # pass 26 / # fail 0   GREEN_EXIT=0
+  三个文件均与修复版本逐字一致：True
+```
+
+> 复跑同时证明：行尾规范化与 `.gitattributes` 的引入**没有改变任何权限判定行为**
+> （缺陷态仍然精确失败同样 9 例），且脚本仍能把三个生产文件**逐字还原**（`已恢复=True`）。
+
 ---
 
 ## 6. 回归
 
 ### Windows（Node v22.24.0）
 
-`.audit/phase4/recheck-windows-regression.log`（**14:20:18 起跑**，晚于最后一次代码编辑 14:20:03）：
+`.audit/phase4/recheck-windows-regression.log`（**14:33:18 起跑**，在最终状态上复跑）：
 
 ```
 TYPECHECK_EXIT=0
@@ -261,7 +279,7 @@ TEST_EXIT=0
 
 ### Docker 真 Linux（debian:bookworm + Node v22.20.0）
 
-`.audit/phase4/recheck-linux-integration.log`（**14:24:27 落盘**）：
+`.audit/phase4/recheck-linux-integration.log`（**14:38:28 落盘**，在最终状态上复跑）：
 
 ```
 NPM_CI_EXIT=0

@@ -1,5 +1,5 @@
 # 第四阶段复审交付物 SHA256 校验清单
-# 生成时间: 2026-12-26 14:32:54 +08:00
+# 生成时间: 2026-12-26 14:39:38 +08:00
 # 格式: <sha256>  <相对仓库根目录的路径>
 # 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase4-recheck/SHA256SUMS.txt
 #          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
@@ -8,9 +8,9 @@
 #          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
 
 # ---------- 复审交付报告 (4 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
-f72ebae67e2e2bc566b9053f3e3bebdae1e83ff14a2856caa9b0a48a420fba54  research/phase4-recheck/README.md
+28fb511a20cc08c1995c42ea78bd60c41c13deb2eafd016546d12e0115b526d5  research/phase4-recheck/README.md
 42e2b6e7a300ebd4967e149bc510ee7140bd635fe0befdc17398fc89700afad8  research/phase4-recheck/S1_S6_FIX_RECHECK_REPORT.md
-3f7fc1a1f62791f90b523611bea40652d1a55813a21e368049cf65aa663bcd77  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
+afbac3a152f887adc3469888540d82b5cc1e756dbb572cab17c16b494afa07e2  research/phase4-recheck/S2_FIX_IMPLEMENTATION_REPORT.md
 8dcb7a3d1230add920b7baace1993e672691bb4592a0a7cfd78e566ad45cde30  research/phase4-recheck/S2_PERMISSION_FAIL_OPEN_ANALYSIS.md
 
 # ---------- 交付目录支持文件 ----------
@@ -21,9 +21,9 @@ dc46142f585433ebf96f6c2bd65ee7e166a38fbb7f0343a75823496bf73ae222  research/phase
 
 # ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
 f9da60ea3d2970e04302ac2e815d396afe25a96b7a880dc3d8616de31c7c09cb  .audit/phase4/s1-red-green-verification.log
-eadade8d286594c6ba591ae6122495f3a8d2819bfdf14d8e4bd87f212d192594  .audit/phase4/s2-red-green-verification.log
-4dcf8cf02256250b9b8e2787760a380c6ac8d856e972009abcdfd51cda1eb881  .audit/phase4/recheck-windows-regression.log
-15b219ddf6197e5317293eeddde91e10042e95f9ff8412d5a276f51c82d1af49  .audit/phase4/recheck-linux-integration.log
+bd06b6b0bb66e4c7be5a54b193f8365d4802581826846459413b2bf48bd2d3a6  .audit/phase4/s2-red-green-verification.log
+499f27a2e76c689124c573851d3370473da31bab43db33fb6c14ad109a16813b  .audit/phase4/recheck-windows-regression.log
+ebadf0f419ec620c0fa99c00fb6d2b247c69af66cf83f3459efad89d411c6fc6  .audit/phase4/recheck-linux-integration.log
 6899b2080d48cb73cc9ef6aade3e9af47b4e6fa1c8569057fe42234957b99ead  .audit/phase4/snapshot-chain-verify.txt
 65267ecb6bda4f6d00507c6577fb5f479618168cbe9fce8aefa5739793b64c69  .audit/phase4/s2-behavior-probe.txt
 d62c3099fe56327dc954df9df8feaf9f84ae775bf6564264f85fbd47164895fb  .audit/phase4/route.ts.fixed.bak
