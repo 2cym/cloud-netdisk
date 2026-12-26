@@ -1,5 +1,5 @@
 # 每日下载流量配额功能 · 交付物 SHA256 校验清单
-# 生成时间: 2026-12-26 15:00:24 +08:00
+# 生成时间: 2026-12-26 15:05:52 +08:00
 # 格式: <sha256>  <相对仓库根目录的路径>
 # 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase5-download-quota/SHA256SUMS.txt
 #          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
@@ -8,8 +8,8 @@
 #          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
 
 # ---------- 交付报告 (2 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
-6f5ea2349360613e467a79ca5640c73b83be10966948c1a2732c81a61907889b  research/phase5-download-quota/DOWNLOAD_QUOTA_FEATURE_REPORT.md
-49a5f0ddd26572d44b12211d7bc008490f13069036ef902b9d9ac959d155ad47  research/phase5-download-quota/README.md
+c598653be52d0021918f649e15a486ea81c7b7d4e8d401c72afad47d452e4102  research/phase5-download-quota/DOWNLOAD_QUOTA_FEATURE_REPORT.md
+29fe1828676a4298ca61b4f3ff4f9898f039400a8ab5aa2247ce2d859f4a1a77  research/phase5-download-quota/README.md
 
 # ---------- 交付目录支持文件 ----------
 0870fc52e3e8eb521f53b2f84a7faad08b5d0fa42b880526a507732c79175f6a  research/phase5-download-quota/.gitattributes
@@ -21,8 +21,8 @@
 6bd682644b52d45abec943c388c1eeeb35ec95ad60bbaeda6568febc59d131bf  .audit/phase4/dq-red-green-verification.log
 a4843c825e701978399c8107a996db18087e83b2c7b288a51a051eb9f7dae055  .audit/phase4/run-dq-red-green.ps1
 fc4a6ab56669742690578ccfd21b480c1496b632cf27a54844513f71951052a5  .audit/phase4/dq-sql-probe.ts
-76f7654d45d688e3eda520dc5e3361d771157b97bf80448074040583c30b74fc  .audit/phase4/recheck-windows-regression.log
-0f33a2400edb530a54aaf65fad48b336f33d1afb7499b9c7afb9ecb60ae37681  .audit/phase4/recheck-linux-integration.log
+b14781d6ad61350319ed808f2a996b48755877babd144bbdc4fade393d433d6a  .audit/phase4/recheck-windows-regression.log
+b3c1f1e40f90166b6cf98e029b64f84da84497cf171a506fdfc4285672493673  .audit/phase4/recheck-linux-integration.log
 6899b2080d48cb73cc9ef6aade3e9af47b4e6fa1c8569057fe42234957b99ead  .audit/phase4/snapshot-chain-verify.txt
 
 # ---------- 本轮新增/改动的源文件（相对仓库根）----------

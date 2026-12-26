@@ -226,6 +226,7 @@ not ok 11 - B5 分享下载：按分享所有者计费（访客没有账号）
 
 ### Windows（Node v22.24.0）
 
+`.audit/phase4/recheck-windows-regression.log`（**最终状态复跑，15:00:45 起**）：
 ```
 TYPECHECK_EXIT=0
 # tests 236 / # pass 236 / # fail 0 / # skipped 0
@@ -234,7 +235,7 @@ TEST_EXIT=0
 
 ### Docker 真 Linux（debian:bookworm + Node v22.20.0）
 
-`.audit/phase4/recheck-linux-integration.log`（**14:58 落盘**）：
+`.audit/phase4/recheck-linux-integration.log`（**最终状态复跑，15:05 落盘**）：
 
 ```
 NPM_CI_EXIT=0
@@ -288,6 +289,10 @@ DOCKER_LINUX_CHECK_DONE
    这是设计而非缺陷（要全局视角请用 Class B 监控看板）。
 4. **配额按用户、不按节点**：多节点下用量汇总到用户维度。
 5. **只统计下载**：上传配额是既有能力，本功能不涉及。
+6. **公开分享是双刃剑**：分享下载记在所有者头上，因此**匿名访客反复拉取分享链接
+   会消耗所有者的当日额度**。这正是本功能要解决的问题（保护 B2 额度），
+   但也意味着所有者可能被「烧掉额度」而当天无法再下载——处置方式是取消该分享，
+   而不是关闭配额功能（关闭后所有人的流量都会无上限地吃掉 B2 额度）。
 
 ---
 

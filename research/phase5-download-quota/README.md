@@ -27,8 +27,8 @@
 | 红测（第 2 轮：分段按整段计） | 20 例中 **2 例失败**（A3、B4） | 同上 |
 | 红测（第 3 轮：分享出口不预扣） | 20 例中 **1 例失败**（B5） | 同上 |
 | 绿测 | **20/20**，三个文件逐字还原 `True` | 同上 |
-| Windows 全量回归 | **236/236**，`TYPECHECK_EXIT=0`，`TEST_EXIT=0`，`# skipped 0` | `.audit/phase4/recheck-windows-regression.log` |
-| Docker 真 Linux 全链路 | **236/236**，`NPM_CI/TYPECHECK/TEST/NEXT_BUILD/OPENNEXT_EXIT=0` | `.audit/phase4/recheck-linux-integration.log` |
+| Windows 全量回归 | **236/236**，`TYPECHECK_EXIT=0`，`TEST_EXIT=0`，`# skipped 0`（最终状态复跑 15:00:45） | `.audit/phase4/recheck-windows-regression.log` |
+| Docker 真 Linux 全链路 | **236/236**，`NPM_CI/TYPECHECK/TEST/NEXT_BUILD/OPENNEXT_EXIT=0`（最终状态复跑 15:05） | `.audit/phase4/recheck-linux-integration.log` |
 | 迁移 / 快照链 | 新增 `0015`（只加不改）；链 **16 条 0 断链**；`generate` → `No schema changes` | `.audit/phase4/snapshot-chain-verify.txt` |
 | 存量账号影响 | **零**（默认不限额且不产生任何写入） | 用例 A6 / B11 |
 | 生产环境接触 | **0 次** | — |
