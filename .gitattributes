@@ -56,5 +56,14 @@ test/file-batch.test.ts                text eol=lf
 
 # 第九阶段（运营权限与资源治理）A-1 修复及证据文件
 test/phase9-permission-fallback.test.ts text eol=lf
+test/phase9-1-quota-bypass.test.ts  text eol=lf
+test/phase9-1-permission-redteam.test.ts text eol=lf
+test/phase10-node-audit.test.ts    text eol=lf
 .audit/phase4/p9-perm-probe.ts          text eol=lf
 .audit/phase4/p9-legacy-probe.ts        text eol=lf
+
+# 第九点一阶段（独立验收）修复涉及的文件
+app/api/preview/**                text eol=lf
+app/api/thumbnail/**              text eol=lf
+app/api/admin/nodes/**            text eol=lf
+app/api/shares/route.ts           text eol=lf

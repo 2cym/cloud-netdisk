@@ -1,0 +1,47 @@
+# Phase 9.1 · 独立验收新增文件 SHA-256 校验清单
+#
+# 分支：feature/phase9-1-quota-bypass-fix（从 docs/phase4-recheck @ d7ae75e 切出）
+# 生成工具：Get-FileHash -Algorithm SHA256 (PowerShell)
+# 校验要求：须在**全新检出**上逐项复算，哈希必须匹配。
+#
+# 【与 Phase 9 原清单的关系】
+# 本清单**不覆盖** research/phase9-operations-governance/SHA256SUMS.txt（Phase 9 原清单）。
+# Phase 9 原清单在其对应提交 d7ae75e 上**仍然 100% 可复算**；
+# 本清单描述的是 Phase 9.1 修复后的当前状态。
+#
+# 原清单中有两项在本分支上哈希必然变化（因为它们正是被修复的源文件，
+# 属修复的必然结果，不是记录错误）：
+#   - lib/auth.ts          （R-1：会话回填改走 resolveTokenPermissions）
+#   - lib/permissions.ts   （R-1：新增纯函数 resolveTokenPermissions）
+# 原清单其余 12 项在本分支上逐字未变，已实测匹配。
+#
+# 【.audit/ 下的四个脚本】
+# 这四个是本轮的验证脚本（Linux 回归入口 + 三份红绿验证）。
+# .audit/ 目录按设计不入库，因此它们在全新检出上会 MISSING —— 属预期，
+# 只能在工作区复算。
+
+# ---- 本轮修复涉及的源文件 ----
+970adfcf5eb990a04de0e284bdaa6fde13c9bb3749bbfdaf44bd0c6c008ce8e6  app/api/preview/[id]/route.ts
+ad8a351eb30ce908f157013c2f72c0d5d835be3697c79501baa27073694d34ab  app/api/thumbnail/[id]/route.ts
+8212c114770940e56a07658acc612bff7c139a884a654a9f54537c2eb6844437  app/api/shares/route.ts
+754d4d481df99106738fc1f2ee9a10f79ed740af98750687c1c52ea7ae30799c  app/api/admin/nodes/route.ts
+6f0d6d5976312da2a7427676c5215a66c39050ee44629ba91b6ec44267d381dc  lib/permissions.ts
+694c52f195698f70e38fe2fb741e307c13591f1b8e208f124edf95fb893f3a7b  lib/auth.ts
+c247391693ec9f5947de6e188820087f72a1d6d1e0d847ffec3ea8a0416dfd2d  lib/audit.ts
+
+# ---- 本轮新增的测试 ----
+0f8bdc286738a6b89f307f00be2c9dac90621f778e5f7483b5308abe25682371  test/phase9-1-quota-bypass.test.ts
+5fbac8c146fffa95272361493fdba99fd50e8e56536b60dd697905b7d609d376  test/phase9-1-permission-redteam.test.ts
+3b102e93f09f6a2e83aa41167bc60404be672b66216f7e3cfbf9ced5cc881165  test/phase10-node-audit.test.ts
+
+# ---- 本轮新增的交付文档 ----
+0e800d118717cbb4845a3fdd08a88c0462039cddf9b515eedae561d612d08350  research/phase9-operations-governance/PHASE9_1_ACCEPTANCE.md
+
+# ---- 行尾锁定（保证上述哈希在任何平台检出都可复算） ----
+148d180f0ab38b7694f0555fbff37f62032e525dc09047891c71b6eeb66e1db0  .gitattributes
+
+# ---- 验证脚本（.audit 不入库，全新检出上为 MISSING，只能在工作区复算） ----
+0263042aac6547149ff4a6b2bafae9dce8abf56df26b656956212e66f2a752a8  .audit/phase4/wsl-linux-run.sh
+fac0a91f19d3ced9abb3d5106bff922aea949088f767e843efb6549d27d30924  .audit/phase4/p91-redgreen.ps1
+786427d52bce5a2ae723ffb2976d368dbb5037d23fcf93bff72d1a600a4c5d66  .audit/phase4/p91-redgreen-auth.ps1
+d16122f3ce0dff96d01943b34ee0fa1be2b0233684742e6ae496c1b234c4c27e  .audit/phase4/p10-redgreen-node-audit.ps1

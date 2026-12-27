@@ -7,6 +7,7 @@ import { users, accounts, verificationTokens } from "@/drizzle/schema";
 import { verifyPassword } from "@/lib/crypto";
 import { effectiveRole, type Role } from "@/lib/roles";
 import {
+  resolveTokenPermissions,
   serializePermissionAssignment,
   sessionPermissionsPayload,
 } from "@/lib/permissions";
@@ -84,9 +85,16 @@ export function createAuth(env: Env) {
             .get();
           if (row) {
             token.role = token.role ?? effectiveRole(row.role, row.email);
-            token.permissions =
-              token.permissions ??
-              sessionPermissionsPayload(row.email, row.permissions);
+            // 老会话自愈：token 里缺 permissions（或是无效的空串）时，
+            // 从数据库回填并写回 JWT。
+            // 必须走 resolveTokenPermissions：它区分「有效快照」与「无效值」，
+            // 用 ?? 兜底会把空串原样留下 → 客户端判成 invalid（无权），
+            // 而服务端按数据库判定（有权）→ 出现「界面无权、后端放行」的反向事故。
+            token.permissions = resolveTokenPermissions(
+              token.permissions as string | undefined,
+              row.email,
+              row.permissions,
+            );
           }
         }
         return token;

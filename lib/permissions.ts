@@ -183,6 +183,41 @@ export function sessionPermissionsPayload(
   return raw ?? serializePermissionAssignment([]);
 }
 
+/**
+ * 解析 JWT 里携带的权限快照（会话回填）。
+ *
+ * 【为什么必须单独抽成纯函数】
+ * `lib/auth.ts` 的 jwt callback 里有一段「老会话自愈」逻辑：
+ * 本次升级之前签发的 token 里没有 `permissions` 字段，
+ * 需要在解码时从数据库回填一次并写回 JWT。
+ * 那段逻辑内联在 next-auth callback 里**无法被单元测试**，
+ * 于是「老会话是否真的自愈」「空串这类无效值怎么处理」全都没有判别力。
+ * 抽成纯函数后，这两点都能被直接断言。
+ *
+ * 【规则】
+ * - token 里已有**有效**的权限字符串（trim 后非空）→ 原样保留。
+ *   包括 `'[]'`（legacy-unset，兼容语义不变）与 `'not-json'`（数据损坏，
+ *   保持 fail-closed，不得用数据库值掩盖「这份数据是坏的」这一事实）。
+ * - token 里缺失 / 空串 / 纯空白 → 从数据库回填：
+ *   主管理员 → 全部权限；其余 → 数据库原始值；数据库也缺失 → 显式哨兵（fail-closed）。
+ *
+ * 【为什么空串也要回填，而不是保留】
+ * 空串既不是合法授权，也不是合法的 legacy 快照，而是一个**无效值**。
+ * 若保留空串：客户端会判成 `invalid` → 无权限，而服务端按数据库判定 → 有权限，
+ * 于是出现「界面显示无权、后端却放行」的**反向事故**（与 A-1 同类）。
+ * 回填数据库值正是让客户端与权威判定重新一致。
+ */
+export function resolveTokenPermissions(
+  tokenPermissions: string | null | undefined,
+  email: string | null | undefined,
+  dbPermissions: string | null | undefined,
+): string {
+  if (typeof tokenPermissions === "string" && tokenPermissions.trim() !== "") {
+    return tokenPermissions;
+  }
+  return sessionPermissionsPayload(email, dbPermissions);
+}
+
 type PermissibleUser = {
   email?: string | null;
   role?: string | null;

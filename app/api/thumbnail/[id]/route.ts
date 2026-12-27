@@ -9,6 +9,12 @@ import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
 
 /** 缩略图上限 512KB：200×200 JPEG 正常不超过 30KB，留足余量但不接受异常大包 */
 const MAX_THUMB_BYTES = 512 * 1024;
@@ -21,6 +27,7 @@ async function resolveUser() {
   return {
     e,
     userId: session?.user?.id ?? null,
+    email: session?.user?.email ?? null,
   };
 }
 
@@ -28,7 +35,7 @@ export async function GET(
   _req: Request,
   { params }: { params: { id: string } },
 ) {
-  const { e, userId } = await resolveUser();
+  const { e, userId, email } = await resolveUser();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const db = getDb(e);
@@ -56,6 +63,30 @@ export async function GET(
     // 缩略图缺失 → 404；上游拒绝（配额触顶）/故障 → 5xx，
     // 不能一律报「不存在」，否则配额问题会被误判成缩略图没生成。
     return await upstreamFailureResponse(upstream);
+  }
+
+  // ---- 配额扣减：缩略图也是从 B2 读对象，必须计入每日下载配额 ----
+  //
+  // 计量口径用上游返回的**实际长度**（content-length），而不是预扣上限：
+  // 缩略图通常只有几十 KB，若按 MAX_THUMB_BYTES(512KB) 预扣，
+  // 会把用户的配额用量虚高一个数量级。
+  // 代价是「先取上游再判配额」，超限时上游已建立连接但 body 尚未转给客户端
+  // （会 cancel 掉），浪费的上游流量极其有限，换来的是计量准确。
+  const chargedBytes = Number(upstream.headers.get("content-length") || 0);
+  const reserve = await reserveDownloadQuota(db, userId, email, chargedBytes);
+  if (!reserve.ok) {
+    await upstream.body.cancel().catch(() => {});
+    return NextResponse.json(
+      {
+        error: DOWNLOAD_QUOTA_ERROR,
+        used: reserve.used,
+        quota: reserve.quota,
+      },
+      {
+        status: DOWNLOAD_QUOTA_STATUS,
+        headers: { "Retry-After": String(secondsUntilUtcMidnight()) },
+      },
+    );
   }
 
   const headers = new Headers();

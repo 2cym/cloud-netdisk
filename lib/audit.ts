@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = {
   trashEmpty: "trash.empty",
   shareCreate: "share.create",
   shareDelete: "share.delete",
+  nodeCreate: "node.create",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -47,6 +48,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.trashEmpty]: "清空回收站",
   [AUDIT_ACTIONS.shareCreate]: "创建分享",
   [AUDIT_ACTIONS.shareDelete]: "取消分享",
+  [AUDIT_ACTIONS.nodeCreate]: "新建存储节点",
 };
 
 function stringifyDetails(details: unknown): string | null {
