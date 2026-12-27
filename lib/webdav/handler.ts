@@ -247,7 +247,7 @@ async function onGet(
 
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     await upstream.body?.cancel().catch(() => {});
-    await releaseDownloadQuota(db, user.id, chargedBytes);
+    await releaseDownloadQuota(db, user.id, chargedBytes, reserve.day);
     return text(502, "Bad Gateway");
   }
 
@@ -256,14 +256,14 @@ async function onGet(
   const precondition = checkIfRange(req, upstream);
   if (precondition) {
     await upstream.body?.cancel().catch(() => {});
-    await releaseDownloadQuota(db, user.id, chargedBytes);
+    await releaseDownloadQuota(db, user.id, chargedBytes, reserve.day);
     return precondition;
   }
 
   // 上游自己回了 416（越界）：补上权威的总长度。
   if (upstream.status === 416) {
     await upstream.body?.cancel().catch(() => {});
-    await releaseDownloadQuota(db, user.id, chargedBytes);
+    await releaseDownloadQuota(db, user.id, chargedBytes, reserve.day);
     return rangeNotSatisfiable(node.size, upstream);
   }
 

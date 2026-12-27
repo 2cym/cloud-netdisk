@@ -90,19 +90,19 @@ export async function GET(
 
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     // 与主下载口同一套映射：上游拒绝/故障不能报成「文件不存在」
-    await releaseDownloadQuota(db, userId, chargedBytes);
+    await releaseDownloadQuota(db, userId, chargedBytes, reserve.day);
     return await upstreamFailureResponse(upstream);
   }
 
   // If-Range 前置条件：调用方续传的那份已经过期 → 412
   const precondition = checkIfRange(req, upstream);
   if (precondition) {
-    await releaseDownloadQuota(db, userId, chargedBytes);
+    await releaseDownloadQuota(db, userId, chargedBytes, reserve.day);
     return precondition;
   }
 
   if (upstream.status === 416) {
-    await releaseDownloadQuota(db, userId, chargedBytes);
+    await releaseDownloadQuota(db, userId, chargedBytes, reserve.day);
     return rangeNotSatisfiable(row.size, upstream);
   }
 

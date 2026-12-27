@@ -48,8 +48,8 @@ export const DOWNLOAD_QUOTA_ERROR = "download_quota_exceeded";
 export const DOWNLOAD_QUOTA_STATUS = 429;
 
 export type DownloadQuotaCheck =
-  | { ok: true; bytes: number }
-  | { ok: false; used: number; quota: number; bytes: number };
+  | { ok: true; bytes: number; day: string }
+  | { ok: false; used: number; quota: number; bytes: number; day: string };
 
 /**
  * UTC 日键（YYYY-MM-DD）。
@@ -146,25 +146,26 @@ export async function reserveDownloadQuota(
   const amount = Math.max(0, Math.floor(Number(bytes) || 0));
 
   // 零字节请求：不值得写一行记录
-  if (amount === 0) return { ok: true, bytes: 0 };
+  const day = utcDayKey();
+  if (amount === 0) return { ok: true, bytes: 0, day };
 
   // 主管理员豁免（与存储配额同一语义）
-  if (isMainAdmin(email)) return { ok: true, bytes: amount };
+  if (isMainAdmin(email)) return { ok: true, bytes: amount, day };
 
   const quota = await readDownloadQuota(db, userId);
   // 不限：不产生任何写入（存量账号走的就是这条路径）
-  if (quota === null) return { ok: true, bytes: amount };
+  if (quota === null) return { ok: true, bytes: amount, day };
 
   // 单次请求就超过整日配额：必然拒绝，且不写库
   if (amount > quota) {
     const used = await readDownloadUsage(db, userId);
-    return { ok: false, used, quota, bytes: amount };
+    return { ok: false, used, quota, bytes: amount, day };
   }
 
   // 原子扣减：DO UPDATE 带守卫，越线时整条语句不产生任何变更
   const rows = await db
     .insert(downloadQuotaUsage)
-    .values({ userId, day: utcDayKey(), bytes: amount })
+    .values({ userId, day, bytes: amount })
     .onConflictDoUpdate({
       target: [downloadQuotaUsage.userId, downloadQuotaUsage.day],
       set: { bytes: sql`${downloadQuotaUsage.bytes} + ${amount}` },
@@ -173,12 +174,12 @@ export async function reserveDownloadQuota(
     .returning({ bytes: downloadQuotaUsage.bytes });
 
   if (rows.length) {
-    return { ok: true, bytes: Number(rows[0].bytes) };
+    return { ok: true, bytes: Number(rows[0].bytes), day };
   }
 
   // 守卫不满足 → 被拒。此时行的 bytes 未被改动，读出来给调用方展示
   const used = await readDownloadUsage(db, userId);
-  return { ok: false, used, quota, bytes: amount };
+  return { ok: false, used, quota, bytes: amount, day };
 }
 
 /**

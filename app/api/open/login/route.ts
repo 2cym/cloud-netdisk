@@ -26,7 +26,10 @@ export async function POST(req: Request) {
     password?: string;
   } | null;
 
-  const email = body?.email?.trim() ?? "";
+  // email 归一化必须与注册（/api/register）和 Web 登录（lib/auth.ts 的 authorize）
+  // 完全一致：小写 + 去空白。
+  // 否则同一个账号用大写写法在网页能登录、在开放 API 却 401。
+  const email = (body?.email ?? "").toLowerCase().trim();
   const password = body?.password ?? "";
 
   if (!email || !password) {

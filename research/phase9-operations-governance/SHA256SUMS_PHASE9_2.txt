@@ -1,0 +1,42 @@
+# Phase 9.2 · 独立最终审计 新增/改动文件 SHA-256 校验清单
+#
+# 分支：feature/phase9-1-quota-bypass-fix（承接 Phase 9.1 @ 2ab682b）
+# 生成工具：Get-FileHash -Algorithm SHA256 (PowerShell)
+# 校验要求：须在**全新检出**上逐项复算，哈希必须匹配。
+#
+# 【与 Phase 9 / Phase 9.1 原清单的关系】
+# 本清单**不覆盖** SHA256SUMS.txt（Phase 9）与 SHA256SUMS_PHASE9_1.txt（Phase 9.1）。
+# - Phase 9 原清单在其对应提交 d7ae75e 上仍 100% 可复算；
+# - Phase 9.1 清单在其对应提交 2ab682b 上仍 100% 可复算。
+# 本清单只描述 Phase 9.2 新增与本轮改动；Phase 9.1 清单中「改动即必然变哈希」的
+# 2 项（lib/auth.ts、lib/permissions.ts）本轮**未再改动**。
+#
+# 【.audit/ 下的脚本】
+# p92-redgreen.ps1 为本轮新增；wsl-linux-run.sh 与 Phase 9.1 同一份（哈希未变）。
+# .audit/ 目录按设计不入库，因此它们在全新检出上会 MISSING —— 属预期，
+# 只能在工作区复算。
+
+# ---- 本轮修复涉及的源文件（D-2 / D-4 / D-5） ----
+477a76828b11a7966f1ee88e4c729357fe1a771568e53f9c67a20dc69b91c024  app/api/download/[id]/route.ts
+60b178547c8611abb0943bd5f1e70679f7888cddd2044eda3bb7612ae113d2a6  app/api/open/download/[id]/route.ts
+41c715133802962c2ee06ec8332924c10f0f9af191cc7e6ab2d2073a06d23811  app/api/open/login/route.ts
+17853b40255bb588053352a6afe93cf1671d10e496923ee71e38cdb99c33bf67  app/api/preview/[id]/route.ts
+994532d392e7058297b9c7d78b867932b1a1a0cac110b327680cbcee23eee276  app/api/register/route.ts
+6e6f6fc7ed1c458bdc245b88db0d8c4c68455c6195a3ece3cf3f9c567181b52c  app/api/s/[token]/download/route.ts
+5494fd2382fb95366a3f02ec10f0ad49610469d41417130cae46be6b01ef09a2  lib/download-quota.ts
+c088f521f41ac4da9b6d077d25b3e91629e974f3725014eb37e5a98fd27f8877  lib/webdav/handler.ts
+
+# ---- 本轮新增的测试 ----
+70340d57f6cd67d42c47e233833df401b370d4f5f2192e280e83b48c434742af  test/phase9-2-quota-abuse.test.ts
+af1120867170c6d8becc38e650445fe996fea46d07d7d05f1bec8af29bc59be6  test/phase9-2-registration-auth.test.ts
+
+# ---- 本轮新增的交付文档 ----
+94b4c9ec76cf188228b9c0c4d304216bd8f58501fec6fcd2527a47cd2bde85b3  research/phase9-operations-governance/PHASE9_2_FINAL_AUDIT.md
+c18936f5747930a068f07061ba9f5b9611bd5a25c9cf9d16588c01d0d9fdf2de  research/phase9-operations-governance/PHASE10_IMPLEMENTATION_PLAN.md
+
+# ---- 行尾锁定（保证上述哈希在任何平台检出都可复算） ----
+e7adf5c469b320114328b2c443dc6afc45c4be20033ad12c15e7ffa183cef69a  .gitattributes
+
+# ---- 验证脚本（.audit 不入库，全新检出上为 MISSING，只能在工作区复算） ----
+be63e237b30d5800b12d4f756cbff43274cbae5737f8c833f8cd0d1bf29d62b4  .audit/phase4/p92-redgreen.ps1
+0263042aac6547149ff4a6b2bafae9dce8abf56df26b656956212e66f2a752a8  .audit/phase4/wsl-linux-run.sh

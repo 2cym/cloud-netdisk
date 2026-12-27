@@ -162,7 +162,7 @@ export async function GET(
   const upstream = await storage.getObject(file.r2Key, range);
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     // 与主下载口同一套映射：上游拒绝/故障不能报成「文件不存在」
-    await releaseDownloadQuota(db, share.userId, chargedBytes);
+    await releaseDownloadQuota(db, share.userId, chargedBytes, reserve.day);
     if (reservedSlot) await releaseShareDownload(db, share.id);
     return await upstreamFailureResponse(upstream);
   }
@@ -170,13 +170,13 @@ export async function GET(
   // If-Range 前置条件：客户端续传的那份已经过期 → 412（不计数）
   const precondition = checkIfRange(req, upstream);
   if (precondition) {
-    await releaseDownloadQuota(db, share.userId, chargedBytes);
+    await releaseDownloadQuota(db, share.userId, chargedBytes, reserve.day);
     if (reservedSlot) await releaseShareDownload(db, share.id);
     return precondition;
   }
 
   if (upstream.status === 416) {
-    await releaseDownloadQuota(db, share.userId, chargedBytes);
+    await releaseDownloadQuota(db, share.userId, chargedBytes, reserve.day);
     if (reservedSlot) await releaseShareDownload(db, share.id);
     return rangeNotSatisfiable(file.size, upstream);
   }

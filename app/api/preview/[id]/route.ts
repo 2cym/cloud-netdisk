@@ -127,26 +127,26 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
   } catch (err) {
     console.error("Preview upstream error:", err);
     // 一个字节都没传出去 → 归还预扣的额度
-    await releaseDownloadQuota(db, session.user.id, chargedBytes);
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     return NextResponse.json({ error: "upstream_error" }, { status: 502 });
   }
 
   if (!upstream.ok && upstream.status !== 416) {
     // 与下载口同一套映射：上游拒绝（配额触顶）/故障 ≠ 文件不存在
-    await releaseDownloadQuota(db, session.user.id, chargedBytes);
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     return await upstreamFailureResponse(upstream);
   }
 
   // If-Range 前置条件：媒体续传（拖动进度条）时发现版本已变 → 412
   const precondition = checkIfRange(req, upstream);
   if (precondition) {
-    await releaseDownloadQuota(db, session.user.id, chargedBytes);
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     return precondition;
   }
 
   // 非法/越界 Range：按 S3 语义回 416，并带上总长度
   if (upstream.status === 416) {
-    await releaseDownloadQuota(db, session.user.id, chargedBytes);
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     const headers = new Headers({
       "Content-Range": upstream.headers.get("content-range") || `bytes */${row.size}`,
       "Accept-Ranges": "bytes",

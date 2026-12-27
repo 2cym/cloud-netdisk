@@ -142,7 +142,7 @@ export async function GET(
       console.error("[download] 预签名失败，回退中转:", err);
       // 直传没有真正发生 → 把刚才预扣的额度还回去，
       // 下面的中转路径会按实际请求重新预扣。
-      await releaseDownloadQuota(db, session.user.id, row.size);
+      await releaseDownloadQuota(db, session.user.id, row.size, directReserve.day);
     }
   }
 
@@ -169,7 +169,7 @@ export async function GET(
     // 403（配额触顶）、401（凭据失效）、5xx 等都映射成 5xx，
     // 只有真正的 404 才回「文件不存在」。
     // 这次请求一个字节都没传出去 → 归还预扣的额度。
-    await releaseDownloadQuota(db, session.user.id, proxyBytes);
+    await releaseDownloadQuota(db, session.user.id, proxyBytes, proxyReserve.day);
     return await upstreamFailureResponse(upstream);
   }
 
@@ -177,12 +177,12 @@ export async function GET(
   // 必须在错误分类之后判断，否则上游 403 会被误报成 412（排障方向全错）。
   const precondition = checkIfRange(req, upstream);
   if (precondition) {
-    await releaseDownloadQuota(db, session.user.id, proxyBytes);
+    await releaseDownloadQuota(db, session.user.id, proxyBytes, proxyReserve.day);
     return precondition;
   }
 
   if (upstream.status === 416) {
-    await releaseDownloadQuota(db, session.user.id, proxyBytes);
+    await releaseDownloadQuota(db, session.user.id, proxyBytes, proxyReserve.day);
     return rangeNotSatisfiable(row.size, upstream);
   }
 
