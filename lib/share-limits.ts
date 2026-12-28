@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { shares } from "@/drizzle/schema";
+import { shareCreateUsage, shares, users } from "@/drizzle/schema";
+import { utcDayKey } from "@/lib/download-quota";
 import type { Db } from "@/lib/db";
 
 /**
@@ -170,5 +171,131 @@ export async function releaseShareDownload(
     .update(shares)
     .set({ downloadCount: sql`MAX(0, ${shares.downloadCount} - 1)` })
     .where(eq(shares.id, shareId))
+    .run();
+}
+
+// ---------------------------------------------------------------------------
+// 用户级「每日创建分享」上限（Phase 10 · 方向 B）
+// ---------------------------------------------------------------------------
+
+/** 分享创建上限被拒绝时的错误码（客户端据此展示可读提示） */
+export const SHARE_CREATE_LIMIT_ERROR = "share_create_limit_exceeded";
+
+/** 分享创建上限被拒绝时的 HTTP 状态码（语义同每日下载配额：429 + 次日重置） */
+export const SHARE_CREATE_LIMIT_STATUS = 429;
+
+export type ShareCreateReserve =
+  | { ok: true; count: number; day: string }
+  | { ok: false; used: number; limit: number; day: string };
+
+/**
+ * 读取用户的每日分享创建上限；`null` = 不限（存量账号默认不设限，行为零变化）。
+ *
+ * 0 = 禁止创建分享；主管理员在调用侧豁免（与下载配额同一语义）。
+ */
+export async function readShareCreateLimit(
+  db: Db,
+  userId: string,
+): Promise<number | null> {
+  const row = await db
+    .select({ limit: users.shareCreateLimit })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!row || row.limit === null || row.limit === undefined) return null;
+  const n = Number(row.limit);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** 读取用户当日（UTC 日）已创建的分享数（没有记录时为 0） */
+export async function readShareCreateUsage(
+  db: Db,
+  userId: string,
+  day: string = utcDayKey(),
+): Promise<number> {
+  const row = await db
+    .select({ count: shareCreateUsage.count })
+    .from(shareCreateUsage)
+    .where(
+      sql`${shareCreateUsage.userId} = ${userId} AND ${shareCreateUsage.day} = ${day}`,
+    )
+    .get();
+  return row ? Number(row.count ?? 0) : 0;
+}
+
+/**
+ * 原子地占用一次「创建分享」名额。
+ *
+ * ## 为什么计数落在独立表（而不是对 shares 做 COUNT）
+ *
+ * `DELETE /api/shares/[id]` 是**硬删除**（`db.delete(shares)` 行真的没了）。
+ * 若用「滚动窗口内 `COUNT(*) FROM shares`」做上限，用户只要
+ * 「创建 → 删除 → 创建」就能无限腾出名额，上限形同虚设。
+ * 计数单独落 `share_create_usage`（按 UTC 日），删除/过期都不回收。
+ *
+ * ## 原子性
+ *
+ * 判定与扣减是**一条语句**（`INSERT ... ON CONFLICT DO UPDATE ... WHERE ... RETURNING`），
+ * 与下载配额（`lib/download-quota.ts`）是同一套模式：
+ * 守卫不满足时 DO UPDATE 被跳过、RETURNING 返回空行、原计数不变 → 被拒请求不扣名额。
+ * 两个并发请求不可能同时越过上限。
+ *
+ * ## 返回的 day 是「实际使用的日键」
+ *
+ * 调用方**必须**把这个 day 原样传给 `releaseShareCreate`，
+ * 不能让它自己取「归还时刻」的日键（跨 UTC 零点会错配 —— 这是 Phase 9.2 D-2 的教训）。
+ */
+export async function reserveShareCreate(
+  db: Db,
+  userId: string,
+  limit: number,
+  day: string = utcDayKey(),
+): Promise<ShareCreateReserve> {
+  const lim = Math.floor(Number(limit));
+  if (!Number.isFinite(lim) || lim < 0) {
+    // 非法上限按「不限」处理由调用方决定；这里给保守结果：拒绝且不写库
+    return { ok: false, used: 0, limit: 0, day };
+  }
+  if (lim === 0) {
+    return { ok: false, used: 0, limit: 0, day };
+  }
+
+  // 原子扣减：首次 INSERT 时 count=1（此时 lim>=1 已由上面的分支保证放行），
+  // 已存在当日行时走 DO UPDATE 的守卫，越线则整条语句不产生任何变更。
+  const rows = await db
+    .insert(shareCreateUsage)
+    .values({ userId, day, count: 1 })
+    .onConflictDoUpdate({
+      target: [shareCreateUsage.userId, shareCreateUsage.day],
+      set: { count: sql`${shareCreateUsage.count} + 1` },
+      setWhere: sql`${shareCreateUsage.count} + 1 <= ${lim}`,
+    })
+    .returning({ count: shareCreateUsage.count });
+
+  if (rows.length) {
+    return { ok: true, count: Number(rows[0].count), day };
+  }
+
+  const used = await readShareCreateUsage(db, userId, day);
+  return { ok: false, used, limit: lim, day };
+}
+
+/**
+ * 归还一次已占用的「创建分享」名额（用于「预扣成功但最终没有新建分享」的补偿）。
+ *
+ * - `day` **必须**传 `reserveShareCreate` 返回的日键（跨零点不能错配）；
+ * - 只会把计数减回去，不会减成负数。
+ */
+export async function releaseShareCreate(
+  db: Db,
+  userId: string,
+  day: string,
+): Promise<void> {
+  await db
+    .update(shareCreateUsage)
+    .set({ count: sql`MAX(0, ${shareCreateUsage.count} - 1)` })
+    .where(
+      sql`${shareCreateUsage.userId} = ${userId} AND ${shareCreateUsage.day} = ${day}`,
+    )
     .run();
 }

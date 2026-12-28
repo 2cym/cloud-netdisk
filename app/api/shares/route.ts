@@ -10,9 +10,14 @@ import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 import { changedRows } from "@/lib/file-move";
 import {
   remainingDownloads,
+  releaseShareCreate,
+  reserveShareCreate,
   resolveExpiry,
   resolveMaxDownloads,
+  readShareCreateLimit,
   shareStatus,
+  SHARE_CREATE_LIMIT_ERROR,
+  SHARE_CREATE_LIMIT_STATUS,
   type ShareStatus,
 } from "@/lib/share-limits";
 
@@ -207,6 +212,32 @@ export async function POST(req: Request) {
     ? Math.floor(expiry.expiresAt.getTime() / 1000)
     : null;
 
+  // ---- 用户级「每日创建分享」上限（Phase 10 · 方向 B）：先占名额，再落库 ----
+  //
+  // 只在「确实要新建一条分享」的路径上占用：
+  // - 上面的 existing 分支（已有分享 → 复用）不占用名额；
+  // - 主管理员豁免（与下载配额同一语义）；
+  // - `share_create_limit` 为 null（存量默认）→ 完全不写任何记录，行为零变化。
+  let reservedDay: string | null = null;
+  if (!isMainAdmin(email)) {
+    const createLimit = await readShareCreateLimit(db, userId);
+    if (createLimit !== null) {
+      const slot = await reserveShareCreate(db, userId, createLimit);
+      if (!slot.ok) {
+        return NextResponse.json(
+          {
+            error: SHARE_CREATE_LIMIT_ERROR,
+            limit: slot.limit,
+            used: slot.used,
+            day: slot.day,
+          },
+          { status: SHARE_CREATE_LIMIT_STATUS },
+        );
+      }
+      reservedDay = slot.day;
+    }
+  }
+
   // ---- 条件式 INSERT：把「同一文件只保留一条分享」写进语句本身 ----
   //
   // 【为什么不能用「先查后写」】
@@ -222,15 +253,25 @@ export async function POST(req: Request) {
   // SQLite/D1 的写语句串行化执行，第二个并发 INSERT 执行时
   // NOT EXISTS 已能看到第一个 INSERT 的结果 → 不会重复插入。
   // 与 lib/file-move.ts 的同名守卫是同一套思路。
-  const inserted = await db.run(sql`
-    INSERT INTO shares (id, file_id, user_id, token, password, expires_at, max_downloads, created_at)
-    SELECT ${crypto.randomUUID()}, ${file.id}, ${userId}, ${token}, ${passwordHash}, ${expiresAtSeconds}, ${limit.maxDownloads}, ${nowSeconds}
-    WHERE NOT EXISTS (
-      SELECT 1 FROM shares WHERE file_id = ${file.id} AND user_id = ${userId}
-    )
-  `);
+  let inserted;
+  try {
+    inserted = await db.run(sql`
+      INSERT INTO shares (id, file_id, user_id, token, password, expires_at, max_downloads, created_at)
+      SELECT ${crypto.randomUUID()}, ${file.id}, ${userId}, ${token}, ${passwordHash}, ${expiresAtSeconds}, ${limit.maxDownloads}, ${nowSeconds}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM shares WHERE file_id = ${file.id} AND user_id = ${userId}
+      )
+    `);
+  } catch (err) {
+    // 写入异常 → 本次没有真正建出分享，归还刚占用的名额，避免用户被白扣
+    if (reservedDay) await releaseShareCreate(db, userId, reservedDay);
+    throw err;
+  }
 
   if (changedRows(inserted) === 0) {
+    // 没有新建分享（并发窗口内同文件已被另一个请求建出）→ 归还名额（复用不计次数）
+    if (reservedDay) await releaseShareCreate(db, userId, reservedDay);
+
     // 并发窗口内另一个请求已为同一文件创建了分享 → 复用那一条，
     // 并把本次指定的限制落到它上面（而不是再插一条）。
     const concurrent = await db

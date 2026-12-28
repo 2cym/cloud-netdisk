@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { users, files, downloadQuotaUsage } from "@/drizzle/schema";
+import { users, files, downloadQuotaUsage, shareCreateUsage } from "@/drizzle/schema";
 import { requirePermission } from "@/lib/authz";
 import { isMainAdmin } from "@/lib/roles";
 import { parsePermissions, parsePermissionState } from "@/lib/permissions";
@@ -23,6 +23,7 @@ export async function GET() {
       isBanned: users.isBanned,
       quotaBytes: users.quotaBytes,
       downloadQuotaBytes: users.downloadQuotaBytes,
+      shareCreateLimit: users.shareCreateLimit,
       permissions: users.permissions,
     })
     .from(users)
@@ -55,6 +56,20 @@ export async function GET() {
     downloadRows.map((r) => [r.userId, Number(r.bytes) || 0]),
   );
 
+  // 每人当日（UTC）已创建的分享数（来自独立计数表，与 shares 是否被删除无关）
+  const shareCreateRows = await db
+    .select({
+      userId: shareCreateUsage.userId,
+      count: sql<number>`coalesce(sum(${shareCreateUsage.count}), 0)`,
+    })
+    .from(shareCreateUsage)
+    .where(eq(shareCreateUsage.day, today))
+    .groupBy(shareCreateUsage.userId)
+    .all();
+  const shareCreateMap = new Map(
+    shareCreateRows.map((r) => [r.userId, Number(r.count) || 0]),
+  );
+
   const usersOut = all.map((u) => ({
     id: u.id,
     email: u.email,
@@ -72,6 +87,13 @@ export async function GET() {
     // 当日（UTC）已计入的下载字节数
     downloadUsedToday: downloadMap.get(u.id) ?? 0,
     downloadUsageDay: today,
+    // 每日创建分享上限：null = 不限（存量默认零变化）
+    shareCreateLimit:
+      u.shareCreateLimit === null || u.shareCreateLimit === undefined
+        ? null
+        : Number(u.shareCreateLimit),
+    // 当日（UTC）已创建的分享数
+    shareCreatedToday: shareCreateMap.get(u.id) ?? 0,
     permissions: parsePermissions(u.permissions),
     // 四态之一：legacy-unset 表示「从未配置过」，后端仍按全部权限对待，
     // 与前端显示的「无权限」相反——必须让界面能看见这个差异。

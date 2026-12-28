@@ -72,3 +72,6 @@ app/api/shares/route.ts           text eol=lf
 app/api/register/route.ts         text eol=lf
 test/phase9-2-quota-abuse.test.ts         text eol=lf
 test/phase9-2-registration-auth.test.ts   text eol=lf
+
+# 第十阶段方向 B（分享用户级创建上限）
+test/phase10-share-create-limit.test.ts   text eol=lf

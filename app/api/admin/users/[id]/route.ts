@@ -18,7 +18,8 @@ type Action =
   | "promote"
   | "demote"
   | "set_quota"
-  | "set_download_quota";
+  | "set_download_quota"
+  | "set_share_limit";
 
 const ACTIONS: readonly Action[] = [
   "ban",
@@ -27,6 +28,7 @@ const ACTIONS: readonly Action[] = [
   "demote",
   "set_quota",
   "set_download_quota",
+  "set_share_limit",
 ];
 
 export async function POST(
@@ -43,6 +45,8 @@ export async function POST(
     quotaBytes?: number;
     /** 每日下载流量配额（字节）：null = 不限 */
     downloadQuotaBytes?: number | null;
+    /** 每日创建分享上限（次/UTC 日）：null = 不限，0 = 禁止创建 */
+    shareCreateLimit?: number | null;
     /** 提升为管理员时可同时指定权限；省略则按「显式无权限」处理。 */
     permissions?: string[];
   } | null;
@@ -67,7 +71,8 @@ export async function POST(
     (action === "ban" ||
       action === "demote" ||
       action === "set_quota" ||
-      action === "set_download_quota")
+      action === "set_download_quota" ||
+      action === "set_share_limit")
   ) {
     return NextResponse.json(
       { error: "main_admin_protected" },
@@ -126,6 +131,35 @@ export async function POST(
       { targetEmail: target.email, downloadQuotaBytes },
     );
     return NextResponse.json({ ok: true, downloadQuotaBytes });
+  }
+
+  if (action === "set_share_limit") {
+    // null = 不限（清空上限）；非负整数 = 每日（UTC）最多创建多少个分享；0 = 禁止创建
+    const rawLimit = body?.shareCreateLimit;
+    const shareCreateLimit =
+      rawLimit === null || rawLimit === undefined ? null : Math.floor(Number(rawLimit));
+    if (
+      shareCreateLimit !== null &&
+      (!Number.isFinite(shareCreateLimit) || shareCreateLimit < 0)
+    ) {
+      return NextResponse.json(
+        { error: "invalid_share_limit" },
+        { status: 400 },
+      );
+    }
+    await db
+      .update(users)
+      .set({ shareCreateLimit })
+      .where(eq(users.id, params.id))
+      .run();
+    await writeAuditLog(
+      e,
+      actor,
+      AUDIT_ACTIONS.userShareLimitUpdate,
+      params.id,
+      { targetEmail: target.email, shareCreateLimit },
+    );
+    return NextResponse.json({ ok: true, shareCreateLimit });
   }
 
   if (action === "ban" || action === "unban") {

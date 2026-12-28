@@ -32,6 +32,10 @@ type AdminUser = {
   downloadUsedToday: number;
   /** 当日用量的 UTC 日期键 */
   downloadUsageDay: string;
+  /** 每日创建分享上限（次/UTC 日）；null = 不限 */
+  shareCreateLimit: number | null;
+  /** 当日（UTC）已创建的分享数 */
+  shareCreatedToday: number;
   permissions: Permission[];
   /**
    * 权限状态四态（第四阶段安全审计 S-2）：
@@ -53,6 +57,7 @@ const ERROR_TEXT: Record<string, string> = {
   cannot_demote_self: "不能取消自己的管理员权限",
   user_not_found: "用户不存在",
   invalid_download_quota: "每日下载配额数值无效",
+  invalid_share_limit: "分享创建上限数值无效",
   forbidden: "无权限",
   unauthorized: "登录状态已失效，请重新登录",
 };
@@ -81,6 +86,10 @@ export default function AdminUsersPage() {
   const [dlQuotaGb, setDlQuotaGb] = useState("");
   const [dlQuotaUnlimited, setDlQuotaUnlimited] = useState(true);
   const [dlQuotaBusy, setDlQuotaBusy] = useState(false);
+  // 每日分享创建上限（次/UTC 日）：独立维度，与存储/下载配额分开保存
+  const [scLimitUnlimited, setScLimitUnlimited] = useState(true);
+  const [scLimitValue, setScLimitValue] = useState("");
+  const [scLimitBusy, setScLimitBusy] = useState(false);
   // 权限设置弹窗（仅主管理员）：按模块 无/只读/读写 + 壁纸独立开关
   const [permTarget, setPermTarget] = useState<AdminUser | null>(null);
   const [permLevels, setPermLevels] = useState<Record<ModuleKey, ModuleLevel>>({
@@ -146,6 +155,11 @@ export default function AdminUsersPage() {
         ? ""
         : (u.downloadQuotaBytes / 1024 / 1024 / 1024).toString(),
     );
+    // 分享创建上限：null = 不限；否则原样（次/日）
+    setScLimitUnlimited(u.shareCreateLimit === null);
+    setScLimitValue(
+      u.shareCreateLimit === null ? "" : u.shareCreateLimit.toString(),
+    );
   }
 
   async function saveQuota() {
@@ -201,6 +215,39 @@ export default function AdminUsersPage() {
       downloadQuotaBytes === null
         ? "已取消每日下载限额（不限）"
         : "每日下载限额已更新，实时生效",
+    );
+    void load();
+  }
+
+  async function saveShareLimit() {
+    if (!quotaTarget) return;
+    // 「不限」→ null；否则按次/日取非负整数
+    let shareCreateLimit: number | null = null;
+    if (!scLimitUnlimited) {
+      const v = Number(scLimitValue);
+      if (!Number.isFinite(v) || v < 0) {
+        setMessage("请输入有效的每日分享创建上限（次）");
+        return;
+      }
+      shareCreateLimit = Math.floor(v);
+    }
+    setScLimitBusy(true);
+    const res = await fetch(`/api/admin/users/${quotaTarget.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "set_share_limit", shareCreateLimit }),
+    });
+    setScLimitBusy(false);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      setMessage(ERROR_TEXT[data?.error ?? ""] ?? "分享创建上限更新失败");
+      return;
+    }
+    setQuotaTarget(null);
+    setMessage(
+      shareCreateLimit === null
+        ? "已取消每日分享创建上限（不限）"
+        : `每日分享创建上限已更新为 ${shareCreateLimit} 次`,
     );
     void load();
   }
@@ -351,6 +398,12 @@ export default function AdminUsersPage() {
                       {u.downloadQuotaBytes === null
                         ? "（不限）"
                         : ` / ${formatBytes(u.downloadQuotaBytes)}`}
+                    </span>
+                    <span className="block text-[11px] text-ink-400">
+                      今日分享 {u.shareCreatedToday}
+                      {u.shareCreateLimit === null
+                        ? "（不限）"
+                        : ` / ${u.shareCreateLimit}`}
                     </span>
                   </span>
 
@@ -513,6 +566,54 @@ export default function AdminUsersPage() {
               >
                 {dlQuotaBusy && <Loader2 className="size-3.5 animate-spin" />}
                 保存下载配额
+              </button>
+            </div>
+
+            {/* 每日分享创建上限：计数独立落表，删除/过期分享都不回收名额 */}
+            <div className="mt-5 pt-4 border-t border-hairline">
+              <div className="text-[13px] font-medium text-ink-900 mb-1">
+                每日分享创建上限
+              </div>
+              <div className="text-[12px] text-ink-500 mb-2">
+                按 UTC 日重置。当日已创建 {quotaTarget.shareCreatedToday} 个
+                {quotaTarget.shareCreateLimit !== null && (
+                  <> / 上限 {quotaTarget.shareCreateLimit} 个</>
+                )}
+                <span className="block text-ink-400">
+                  删除或过期的分享不会归还当日名额
+                </span>
+              </div>
+              <label className="flex items-center gap-2 mb-2">
+                <input
+                  type="checkbox"
+                  checked={scLimitUnlimited}
+                  onChange={(e) => setScLimitUnlimited(e.target.checked)}
+                  className="size-3.5"
+                />
+                <span className="text-[12px] text-ink-600">不限（默认）</span>
+              </label>
+              {!scLimitUnlimited && (
+                <label className="block mb-1">
+                  <span className="text-[12px] text-ink-500">
+                    每日最多创建（次；0 = 禁止创建）
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={scLimitValue}
+                    onChange={(e) => setScLimitValue(e.target.value)}
+                    className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
+                  />
+                </label>
+              )}
+              <button
+                onClick={() => void saveShareLimit()}
+                disabled={scLimitBusy}
+                className="mt-3 w-full h-9 rounded-md bg-ink-950 text-white text-[13px] font-medium transition hover:bg-ink-800 disabled:opacity-60 inline-flex items-center justify-center gap-2"
+              >
+                {scLimitBusy && <Loader2 className="size-3.5 animate-spin" />}
+                保存分享上限
               </button>
             </div>
           </motion.div>

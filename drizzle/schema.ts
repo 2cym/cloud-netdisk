@@ -21,6 +21,9 @@ export const users = sqliteTable("users", {
   // 每日下载流量配额（字节）：null = 不限（存量账号默认不设限，行为零变化）；
   // 主管理员在代码层豁免，见 lib/download-quota.ts
   downloadQuotaBytes: integer("download_quota_bytes"),
+  // 每日可创建分享的上限（次数）：null = 不限（存量账号默认不设限，行为零变化）；
+  // 0 = 禁止创建分享；主管理员在代码层豁免，见 lib/share-limits.ts
+  shareCreateLimit: integer("share_create_limit"),
   // 细粒度权限（RBAC）：JSON 字符串数组，见 lib/permissions.ts；空数组 = 旧版管理员默认全权限
   permissions: text("permissions").notNull().default("[]"),
   // 开放 API 令牌（Bearer），形如 sk_xxx；首次调用 /api/open/login 时生成并长期复用
@@ -380,3 +383,35 @@ export const downloadQuotaUsage = sqliteTable(
 );
 
 export type DownloadQuotaUsageRow = typeof downloadQuotaUsage.$inferSelect;
+
+/**
+ * 每用户每日「创建分享」次数（UTC 日）。
+ *
+ * 与 `shares` 表**独立**：删除分享、分享过期都**不会**回收已计次数。
+ * 这一点是硬要求——若直接对 `shares` 做「滚动窗口内 COUNT(*)」，
+ * 用户可「创建 → 删除 → 创建」无限腾出名额（删除是硬删，行真的没了），
+ * 上限形同虚设。计数单独落表后，删除/过期都不影响已用次数。
+ *
+ * 口径（见 lib/share-limits.ts）：
+ * - 新建分享（插入了新行）→ 计 1；
+ * - 复用已有分享（同文件改限制）→ 不计；
+ * - 窗口被拒的请求 → 不写库（预扣被守卫挡下）。
+ */
+export const shareCreateUsage = sqliteTable(
+  "share_create_usage",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** UTC 日期，形如 2026-12-27（与下载配额同一 UTC 日口径） */
+    day: text("day").notNull(),
+    /** 当日已创建的分享数 */
+    count: integer("count").notNull().default(0),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.userId, t.day] }),
+    dayIdx: index("idx_share_create_usage_day").on(t.day),
+  }),
+);
+
+export type ShareCreateUsageRow = typeof shareCreateUsage.$inferSelect;
