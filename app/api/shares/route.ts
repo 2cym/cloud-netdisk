@@ -224,6 +224,16 @@ export async function POST(req: Request) {
     if (createLimit !== null) {
       const slot = await reserveShareCreate(db, userId, createLimit);
       if (!slot.ok) {
+        // 限额只拦「新建」：并发窗口里同文件可能刚被另一个请求建出分享，
+        // 此时复用已有分享并不消耗名额，不应误拒为 429（与「复用不占名额」一致）。
+        const raced = await db
+          .select()
+          .from(shares)
+          .where(and(eq(shares.fileId, file.id), eq(shares.userId, userId)))
+          .get();
+        if (raced) {
+          return NextResponse.json(await reuseShare(db, raced, body, expiry, limit));
+        }
         return NextResponse.json(
           {
             error: SHARE_CREATE_LIMIT_ERROR,

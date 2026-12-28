@@ -1,0 +1,22 @@
+# Phase 10-C · 对 Phase 10-B 的独立自查（E-1/E-2 修复）SHA-256 校验清单
+#
+# 分支：feature/phase9-1-quota-bypass-fix（承接 Phase 10-B @ 83c8504）
+# 生成工具：Get-FileHash -Algorithm SHA256 (PowerShell)
+# 校验要求：须在**全新检出**上逐项复算，哈希必须匹配。
+#
+# 本清单只覆盖本轮改动；不覆盖既有清单（Phase 9 / 9.1 / 9.2 / 10-B / 10-A 复核
+# 的清单在其对应提交上仍可复算）。
+
+# ---- 本轮修复涉及的源文件 ----
+9cb2cf98e7e5a28b3011497b4f7b7f357d6cb4611d7f67d71180a0771cd64bb2  app/api/shares/route.ts
+fbeced035ada2dc5602bf6039ec47da428a5ff59425d571bbf7fbf3c5844b47b  components/ShareDialog.tsx
+
+# ---- 本轮新增测试（C-12 / C-13） ----
+6962cc1168f98d78b9d7078471abce176d17fac608cda9a053a82deb3de56764  test/phase10-share-create-limit.test.ts
+
+# ---- 交付文档 ----
+bdd98556eaeec2198aabc81001a11d1c0eb7ac96a38a8379544c8c1c99701056  research/phase9-operations-governance/PHASE10_C_SELF_ATTACK.md
+
+# ---- 验证脚本（.audit 不入库，全新检出上为 MISSING，只能在工作区复算） ----
+83b95283def0fd7b38239ebeec0a971353652778855fbf20ff4d52e1d8c45afd  .audit/phase4/p10c-redgreen.ps1
+0263042aac6547149ff4a6b2bafae9dce8abf56df26b656956212e66f2a752a8  .audit/phase4/wsl-linux-run.sh

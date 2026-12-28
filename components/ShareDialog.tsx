@@ -70,7 +70,9 @@ export function ShareDialog({
             ? "有效期取值不合法"
             : code === "invalid_max_downloads"
               ? "下载次数上限取值不合法"
-              : "创建分享失败",
+              : code === "share_create_limit_exceeded"
+                ? "今日分享创建次数已达上限，次日（UTC 00:00）恢复"
+                : "创建分享失败",
       );
       return;
     }

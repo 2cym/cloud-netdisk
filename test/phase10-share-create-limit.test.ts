@@ -34,6 +34,7 @@ const U_REUSE = "u-reuse";
 const U_DEL = "u-del";
 const U_CONC = "u-conc";
 const U_SAME = "u-same";
+const U_SAME1 = "u-same1";
 const U_FREE = "u-free";
 const U_ZERO = "u-zero";
 const U_MAIN = "u-main";
@@ -58,6 +59,7 @@ const sharesRoute = await import("../app/api/shares/route.ts");
 const adminUserRoute = await import("../app/api/admin/users/[id]/route.ts");
 const adminUsersRoute = await import("../app/api/admin/users/route.ts");
 const { utcDayKey } = await import("../lib/download-quota.ts");
+const { SHARE_CREATE_LIMIT_ERROR } = await import("../lib/share-limits.ts");
 
 let sqlite: DatabaseSync;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -130,6 +132,7 @@ before(async () => {
   seedUser(U_DEL, "del@example.com", { shareCreateLimit: 1 });
   seedUser(U_CONC, "conc@example.com", { shareCreateLimit: 1 });
   seedUser(U_SAME, "same@example.com", { shareCreateLimit: 2 });
+  seedUser(U_SAME1, "same1@example.com", { shareCreateLimit: 1 });
   seedUser(U_FREE, "free@example.com", { shareCreateLimit: null });
   seedUser(U_ZERO, "zero@example.com", { shareCreateLimit: 0 });
   seedUser(U_MAIN, MAIN_ADMIN_EMAIL, { shareCreateLimit: 1 });
@@ -143,6 +146,7 @@ before(async () => {
   for (const id of ["del-a", "del-b"]) seedFile(id, U_DEL);
   for (const id of ["cc-a", "cc-b"]) seedFile(id, U_CONC);
   seedFile("same-a", U_SAME);
+  seedFile("s1-a", U_SAME1);
   for (const id of ["fr-a", "fr-b", "fr-c"]) seedFile(id, U_FREE);
   seedFile("zero-a", U_ZERO);
   for (const id of ["mn-a", "mn-b", "mn-c"]) seedFile(id, U_MAIN);
@@ -286,6 +290,24 @@ test("C-6 同文件并发（限额 2）：一个新建、一个复用并归还�
     1,
     "复用那一次必须归还预扣的名额（最终计数只能是 1，不是 2）",
   );
+});
+
+// =====================================================================
+// C-12 同文件并发 + 限额 1：必须复用（200）而不是 429
+// =====================================================================
+
+test("C-12 同文件并发 + 限额 1：并发请求须复用已有分享（200），不得误拒为 429", async () => {
+  setSession(U_SAME1, "same1@example.com");
+
+  const results = await Promise.all([postShare("s1-a"), postShare("s1-a")]);
+  const statuses = results.map((r) => r.status).sort((a, b) => a - b);
+  assert.deepEqual(
+    statuses,
+    [200, 201],
+    `限额 1 + 同一文件并发：一个新建、一个复用，不得把复用误拒成 429（限额只拦新建），实际 ${JSON.stringify(statuses)}`,
+  );
+  assert.equal(shareRows(U_SAME1), 1, "同一文件只能有一条分享");
+  assert.equal(createCount(U_SAME1), 1, "只应消耗 1 个名额");
 });
 
 // =====================================================================
@@ -478,5 +500,20 @@ test("C-11 静态护栏：releaseShareCreate 的所有调用必须传预扣返�
   assert.ok(
     /reservedDay\s*=\s*slot\.day/.test(src),
     "reservedDay 必须来自 reserveShareCreate 返回的 day",
+  );
+});
+
+// =====================================================================
+// C-13 前后端错误码一致性
+// =====================================================================
+
+test("C-13 前端 ShareDialog 必须识别 share_create_limit_exceeded（不得只显示泛化失败）", () => {
+  const src = fs.readFileSync(
+    path.join(here, "..", "components", "ShareDialog.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    src.includes(SHARE_CREATE_LIMIT_ERROR),
+    `前端 ShareDialog 必须按后端错误码 ${SHARE_CREATE_LIMIT_ERROR} 给出可读提示，否则用户只会看到「创建分享失败」`,
   );
 });
