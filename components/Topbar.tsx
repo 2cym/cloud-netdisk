@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { FolderPlus, Search } from "lucide-react";
 import { MobileNavToggle } from "@/components/MobileNav";
+import { QuotaBadge } from "@/components/QuotaBadge";
 
 export function Topbar({
   onNewFolder,
@@ -32,6 +33,8 @@ export function Topbar({
       </div>
 
       <div className="hidden sm:block flex-1" />
+
+      <QuotaBadge />
 
       <motion.button
         whileTap={{ scale: 0.98 }}

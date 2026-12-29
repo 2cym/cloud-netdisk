@@ -25,6 +25,26 @@ type NodeItem = {
   usedBytes: number;
 };
 
+/**
+ * 单个节点的健康检查结果（对应 GET /api/admin/nodes/[id]/health）。
+ *
+ * 注意：响应里**没有** endpoint / accessKey / secretKey / bucketName，
+ * 密钥绝不进入前端状态。
+ */
+type NodeHealth = {
+  healthy: boolean;
+  configOk: boolean;
+  reachableOk: boolean;
+  detail: string;
+};
+
+const UNKNOWN_HEALTH: NodeHealth = {
+  healthy: false,
+  configOk: false,
+  reachableOk: false,
+  detail: "未检测",
+};
+
 /** 单节点超过 9GB 视为接近 B2 免费桶 10GB 上限，标红提醒 */
 const NODE_WARN_BYTES = 9 * 1024 * 1024 * 1024;
 
@@ -92,6 +112,10 @@ export default function AdminNodesPage() {
   const [message, setMessage] = useState<string | null>(null);
   // 编辑节点：Endpoint / Bucket 会被后端保护（有文件引用时禁止修改）
   const [editing, setEditing] = useState<NodeItem | null>(null);
+  // 健康检查结果：nodeId -> 结果。按需触发（点「健康检查」按钮才探测），
+  // 不在列表加载时自动发起 —— 否则每次打开页面都会对每个节点发一次 HEAD。
+  const [healths, setHealths] = useState<Record<string, NodeHealth>>({});
+  const [healthBusyId, setHealthBusyId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     name: "",
     endpoint: "",
@@ -200,6 +224,53 @@ export default function AdminNodesPage() {
     }
     setMessage(n.isDefault ? "已取消默认节点" : `「${n.name}」已设为默认节点`);
     void load();
+  }
+
+  /**
+   * 健康检查：探测**这一个**节点的端点可达性。
+   *
+   * - 后端按 nodeId 精确定位节点，只探测该节点的 endpoint，不跨节点；
+   * - 端点不可达时后端返回 200 + healthy:false（不是 500），所以这里
+   *   只在 HTTP 层失败时才当作「检测失败」；
+   * - 响应里没有密钥，这里也不会把任何密钥写进状态。
+   */
+  async function checkHealth(n: NodeItem) {
+    setHealthBusyId(n.id);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/admin/nodes/${n.id}/health`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setMessage(ERROR_TEXT[data?.error ?? ""] ?? "健康检查失败");
+        return;
+      }
+      const data = (await res.json()) as {
+        healthy?: boolean;
+        checks?: {
+          config?: { ok?: boolean; detail?: string };
+          reachable?: { ok?: boolean; detail?: string };
+        };
+      };
+      const configOk = Boolean(data.checks?.config?.ok);
+      const reachableOk = Boolean(data.checks?.reachable?.ok);
+      setHealths((prev) => ({
+        ...prev,
+        [n.id]: {
+          healthy: Boolean(data.healthy),
+          configOk,
+          reachableOk,
+          detail: data.checks?.reachable?.detail ?? data.checks?.config?.detail ?? "",
+        },
+      }));
+    } catch {
+      setMessage("健康检查失败：网络错误");
+    } finally {
+      setHealthBusyId(null);
+    }
   }
 
   async function removeNode(n: NodeItem) {
@@ -429,7 +500,7 @@ export default function AdminNodesPage() {
 
       {/* 节点列表 */}
       <div className="rounded-2xl border border-hairline bg-white overflow-x-auto admin-scroll">
-        <div className="grid grid-cols-[1fr_1fr_110px_90px_80px_170px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
+        <div className="grid grid-cols-[1fr_1fr_110px_90px_80px_240px] px-4 h-9 items-center border-b border-hairline text-[12px] text-ink-500">
           <span>节点</span>
           <span>Endpoint</span>
           <span>Bucket</span>
@@ -455,7 +526,7 @@ export default function AdminNodesPage() {
             {rows.map((n) => (
               <div
                 key={n.id}
-                className="grid grid-cols-[1fr_1fr_110px_90px_80px_170px] px-4 h-12 items-center text-[13px]"
+                className="grid grid-cols-[1fr_1fr_110px_90px_80px_240px] px-4 h-12 items-center text-[13px]"
               >
                 <div className="min-w-0">
                   <span className="text-ink-900">{n.name}</span>
@@ -490,8 +561,33 @@ export default function AdminNodesPage() {
                       默认
                     </span>
                   )}
+                  {healths[n.id] && (
+                    <span
+                      className={
+                        healths[n.id].healthy
+                          ? "ml-1 rounded bg-green-50 px-1 text-[10px] leading-4 text-green-700"
+                          : "ml-1 rounded bg-red-50 px-1 text-[10px] leading-4 text-red-700"
+                      }
+                      title={healths[n.id].detail}
+                    >
+                      {healths[n.id].healthy ? "健康" : "异常"}
+                    </span>
+                  )}
                 </span>
                 <div className="flex items-center gap-1">
+                  {/*
+                    健康检查：只读权限也能用（后端要求 manage_nodes_read），
+                    因此放在 canWrite 分支之外 —— 只读管理员同样需要看到
+                    哪个节点不可达。
+                  */}
+                  <button
+                    onClick={() => checkHealth(n)}
+                    disabled={healthBusyId === n.id}
+                    title="探测该节点的端点可达性（只探测本节点，不跨节点）"
+                    className="h-7 px-2 rounded-md text-[12px] border border-hairline text-ink-600 hover:bg-ink-50 transition disabled:opacity-40"
+                  >
+                    {healthBusyId === n.id ? "检测中" : "健康检查"}
+                  </button>
                   {canWrite ? (
                     <>
                       <button
