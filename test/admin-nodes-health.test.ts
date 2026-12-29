@@ -33,6 +33,10 @@ const state: { env: any; session: any } = { env: null, session: null };
 
 const ADMIN_EMAIL = "cymcmx@outlook.com"; // lib/roles.ts 主管理员，恒通过权限检查
 const ORDINARY_EMAIL = "ordinary@example.com"; // 普通用户，无 admin 角色
+// 非主管理员的 admin 角色：用于验证 hasPermission 的 granted / explicit-none / invalid 三个分支
+const ADMIN_READ_EMAIL = "admin-read@example.com"; // permissions = ["manage_nodes_read"]
+const ADMIN_NONE_EMAIL = "admin-none@example.com"; // permissions = ["__none__"]（显式无权限）
+const ADMIN_BAD_EMAIL = "admin-bad@example.com"; // permissions = 'not-json'（数据损坏）
 
 let sqlite: DatabaseSync;
 let originalFetch: typeof globalThis.fetch;
@@ -56,6 +60,27 @@ before(async () => {
        VALUES ('u-user', '普通用户', ?, 'h', 'user', 0, 1073741824, '[]', 'sk_user')`,
     )
     .run(ORDINARY_EMAIL);
+  // 子管理员 A：role='admin' + 显式授予 manage_nodes_read → 应放行
+  sqlite
+    .prepare(
+      `INSERT INTO users (id, name, email, password_hash, role, is_banned, quota_bytes, permissions, api_token)
+       VALUES ('u-admin-read', '只读子管理员', ?, 'h', 'admin', 0, 1073741824, '["manage_nodes_read"]', 'sk_admin_read')`,
+    )
+    .run(ADMIN_READ_EMAIL);
+  // 子管理员 B：role='admin' + 显式无权限哨兵 → 应拒绝
+  sqlite
+    .prepare(
+      `INSERT INTO users (id, name, email, password_hash, role, is_banned, quota_bytes, permissions, api_token)
+       VALUES ('u-admin-none', '无权限子管理员', ?, 'h', 'admin', 0, 1073741824, '["__none__"]', 'sk_admin_none')`,
+    )
+    .run(ADMIN_NONE_EMAIL);
+  // 子管理员 C：role='admin' + 权限数据损坏（非法 JSON）→ 应 fail-closed 拒绝
+  sqlite
+    .prepare(
+      `INSERT INTO users (id, name, email, password_hash, role, is_banned, quota_bytes, permissions, api_token)
+       VALUES ('u-admin-bad', '坏权限子管理员', ?, 'h', 'admin', 0, 1073741824, 'not-json', 'sk_admin_bad')`,
+    )
+    .run(ADMIN_BAD_EMAIL);
 
   // 健康节点：配置完整
   sqlite
@@ -295,4 +320,60 @@ test("H-10 响应包含 id、name、healthy、checks（config + reachable）", a
   assert.equal(typeof body.checks.config.ok, "boolean");
   assert.equal(typeof body.checks.reachable.ok, "boolean");
   assert.equal(typeof body.checks.reachable.detail, "string");
+});
+
+// =====================================================================
+// H-11 ~ H-13：非主管理员的 admin 角色（hasPermission 的三个分支）
+//
+// 为什么要单独覆盖：
+// H-1/H-2 只走了「未登录」与「role='user' 短路」两条路径，
+// **完全没有触及** hasPermission 里 granted / explicit-none / invalid
+// 三个真正做权限匹配的分支。若这里的实现写错（例如把
+// explicit-none 当成 granted），H-1~H-10 会全部照常通过 ——
+// 测试缺口不会让任何用例失败。
+//
+// 覆盖策略（依据本项目已有的红队经验）：
+// - 受限角色必须用**非主管理员邮箱**，绕开 isMainAdmin() 的硬编码短路；
+// - 必须用**非空权限数组**，绕开 legacy-unset 的「空 = 全部权限」兼容分支。
+// =====================================================================
+
+test("H-11 非主管理员 admin + 显式授予 manage_nodes_read：放行", async () => {
+  setSession(ADMIN_READ_EMAIL, "admin", "u-admin-read");
+  mockFetch(async () => new Response(null, { status: 200 }));
+
+  const res = await getHealth("n-healthy");
+  assert.equal(res.status, 200, "被显式授予 manage_nodes_read 的子管理员必须放行");
+  const body = await jsonBody(res);
+  assert.equal(body.id, "n-healthy");
+  assert.equal(body.healthy, true);
+});
+
+test("H-12 非主管理员 admin + 显式无权限哨兵：403（fail-closed）", async () => {
+  setSession(ADMIN_NONE_EMAIL, "admin", "u-admin-none");
+  let fetchCalled = 0;
+  mockFetch(async () => {
+    fetchCalled += 1;
+    return new Response(null, { status: 200 });
+  });
+
+  const res = await getHealth("n-healthy");
+  assert.equal(res.status, 403, "显式无权限必须被拒绝");
+  const body = await jsonBody(res);
+  assert.equal(body.error, "forbidden");
+  assert.equal(fetchCalled, 0, "被拒请求不得发起任何端点探测");
+});
+
+test("H-13 非主管理员 admin + 权限数据损坏（非法 JSON）：403（fail-closed）", async () => {
+  setSession(ADMIN_BAD_EMAIL, "admin", "u-admin-bad");
+  let fetchCalled = 0;
+  mockFetch(async () => {
+    fetchCalled += 1;
+    return new Response(null, { status: 200 });
+  });
+
+  const res = await getHealth("n-healthy");
+  assert.equal(res.status, 403, "权限数据损坏时必须保守拒绝，不得静默放行");
+  const body = await jsonBody(res);
+  assert.equal(body.error, "forbidden");
+  assert.equal(fetchCalled, 0, "被拒请求不得发起任何端点探测");
 });
