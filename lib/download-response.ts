@@ -264,7 +264,9 @@ export function rangePreconditionFailed(upstream?: Response | null): Response {
  *
  * 实现要点：**不发额外的 HEAD**。同一次 Range GET 的上游响应里
  * 就带着当前 ETag，拿它和客户端的 If-Range 比对即可——
- * 多打一次 HEAD 只会多烧一次 B2 Class B 事务（免费档每天只有 2,500 次）。
+ * 多打一次 HEAD 只是多一次上游请求（当前官方计费口径下 Class B 免费，
+ * 不产生 Class B 费用；但仍是无谓的往返，且会占用应用侧的事务计数）。
+ * 详见 research/phase10-a-b2-static-analysis.md 第二节。
  *
  * @returns null 表示条件成立（继续正常返回）；否则是 412 响应。
  */

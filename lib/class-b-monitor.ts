@@ -37,7 +37,19 @@ export const LEVEL_LABELS: Record<UsageLevel, string> = {
 
 /** 可配置阈值。 */
 export type ClassBThresholds = {
-  /** 每日 Class B 配额（B2 免费档实测：2500 次/日） */
+  /**
+   * 每日 Class B 计数阈值 —— **只是默认告警阈值，不是 B2 的账单限额**。
+   *
+   * 【重要】这里曾经写着「B2 免费档实测：2500 次/日」，那是**旧计费模型**的说法，
+   * 与官方现行口径矛盾：Backblaze 现行定价页把 `GetObject` / `HeadObject` 等
+   * 明确列为 **Class B 免费**；「每天前 2,500 次免费、之后 $0.004/10,000 次」
+   * 说的是 **Class D（Outbound Calls / Event Notification）**，不是 Class B。
+   *
+   * 因此 2500 这个数字**不与 B2 账单强制绑定**，只是一个便于起步的告警线。
+   * 运维可用环境变量 `B2_CLASS_B_DAILY_QUOTA` 覆盖它。
+   *
+   * 详见 research/phase10-a-b2-static-analysis.md 第二节。
+   */
   dailyQuota: number;
   /** 接近阈值：占配额比例 */
   warnRatio: number;
