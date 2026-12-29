@@ -75,3 +75,13 @@ test/phase9-2-registration-auth.test.ts   text eol=lf
 
 # 第十阶段方向 B（分享用户级创建上限）
 test/phase10-share-create-limit.test.ts   text eol=lf
+
+# 第十阶段收尾（Phase 5 交付 + 第二轮独立审查）新增与改动的文件
+# 这些文件被 research/phase5-final-review/SHA256SUMS_PHASE5_FINAL.txt 收录，
+# 固定 LF 后清单在任意平台检出都可复算。
+app/api/me/**                            text eol=lf
+research/phase10-a-b2-static-analysis.md text eol=lf
+research/phase10-b-security-pre-review.md text eol=lf
+test/admin-nodes-health.test.ts          text eol=lf
+test/me-download-quota.test.ts           text eol=lf
+research/phase5-final-review/**          text eol=lf
