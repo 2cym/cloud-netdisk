@@ -89,3 +89,6 @@ app/admin/nodes/page.tsx                 text eol=lf
 components/QuotaBadge.tsx                text eol=lf
 components/Topbar.tsx                    text eol=lf
 test/phase5-frontend-guard.test.ts      text eol=lf
+test/phase10-migration-rollback.test.ts  text eol=lf
+test/ci-pr-gate.test.ts                  text eol=lf
+research/phase5-final-review/**          text eol=lf
