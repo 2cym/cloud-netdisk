@@ -1,7 +1,7 @@
 83cceff61796cdeeff0f174adbe15d0202407045d3f74d2eca017e4a310920c4  app\api\admin\nodes\[id]\health\route.ts
 3f57372b633d9665736c1aa7a0c0b9c0c378e396c18a2672d9c1ff7819460e65  app\api\me\download-quota\route.ts
-50677e1b810592b72ec240885d05f3582e98577ad9b905510c2ed5b2e54ba83e  research\phase10-a-b2-static-analysis.md
-a1434bf62e60493e263455b06c75c9f8f4ea5a45c68c8ba57a9d372d830ab297  research\phase10-b-security-pre-review.md
+3237bc2e4e9edec0c25b8bedbce9b9183e7ace86f82f6e86787d4dc33f150b66  research\phase10-a-b2-static-analysis.md
+6c7bff00bee74afcdf12f2b3b7b0a4dcaa7f481cef244fe216eed057ef18e2c1  research\phase10-b-security-pre-review.md
 4358c7884ced489e92d3bd043b6d00668d0ca69a5bb97981c49af97184bb4084  test\admin-nodes-health.test.ts
 7d7cb470afa7b983ebba77b9ef9eb2be0d1f6d81b06433648da5a9ce2d8f10b1  test\me-download-quota.test.ts
 4e439f4d02a5f81d71696b941fce5b3f62630d6fae33e959f22f0de03cd3277f  app\admin\nodes\page.tsx
@@ -12,3 +12,6 @@ f44faaaffef92a9bf8d0e56f3780a632700647d9d959ad975142303086e4d568  test\phase5-fr
 750d82b737eec4fc7427303e8f07dfde3489699a8a3298f1ea7e0da2de134679  test\phase10-migration-rollback.test.ts
 f3a0355efcaaf3fe4e670cb55939914bf927467af781ddb2365cb3135a6726a1  test\ci-pr-gate.test.ts
 2f53ceb8facc9b136eb4b35d896e56ca622f2351e2f5c697a25a77df688eedc2  .github\workflows\pr-gate.yml
+9b672a84a64af6db5e5ba47b90b29e7865813cf8fb37f7b50858210f46e10274  lib\class-b-monitor.ts
+78cd225900f278c61540ec52256d6c6f3af0e5dd9a84bfbb097bc88b2870ce98  lib\download-response.ts
+ffe95f0dc090cf04024d050fd16f656ee8d72dcb5f1ab1e03c3c1d9e9bfeef8e  test\phase10-a-billing-guard.test.ts

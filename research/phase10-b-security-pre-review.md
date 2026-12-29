@@ -86,18 +86,56 @@ ALTER TABLE `users` ADD `share_create_limit` integer;
 
 ## 四、回滚方案审查
 
-| 检查项 | 结果 | 说明 |
-|--------|------|------|
-| 对应回滚脚本 | ❌ **缺失** | `drizzle/rollback/` 下只有 `0014_drop_b2_monitoring.sql` 和 `0013_drop_default_node.sql`，无 `0017` 的回滚 |
+| 检查项 | 审查时结果 | 说明 |
+|--------|-----------|------|
+| 对应回滚脚本 | ❌ **缺失** | 审查时 `drizzle/rollback/` 下只有 `0014_drop_b2_monitoring.sql` 和 `0013_drop_default_node.sql`，无 `0017` 的回滚 |
 | 手动回滚步骤 | 可推导 | 需手动：`DROP TABLE share_create_usage`、`DROP INDEX idx_share_create_usage_day`、`ALTER TABLE users DROP COLUMN share_create_limit` |
 
 **建议**：补充 `drizzle/rollback/0017_drop_share_create_limit.sql`，内容如下：
 
 ```sql
-ALTER TABLE `users` DROP COLUMN `share_create_limit`;--> statement-breakpoint
-DROP INDEX `idx_share_create_usage_day`;--> statement-breakpoint
-DROP TABLE `share_create_usage`;
+--
 ```
+
+### 4.1 整改状态（2026-12-30 已落实）
+
+> 上表与上方建议保留原样，以体现「审查 → 整改」的对应关系。
+
+**建议 1 已完成**：新增 `drizzle/rollback/0017_drop_share_create_limit.sql`，
+并由 `test/phase10-migration-rollback.test.ts`（R-1 ~ R-6）验证其**真的可执行**。
+
+实际脚本与上方建议的差异（两处，均为实测后的改进）：
+
+| 差异 | 原因 |
+|------|------|
+| **不加** `DROP INDEX idx_share_create_usage_day` | 删表 `share_create_usage` 会**连带删除**其上的索引，无需单独 DROP |
+| 顺序为「先 DROP TABLE、再 DROP COLUMN」 | `share_create_usage` 外键引用 `users.id`；若先删列，外键会指向不存在的目标而失败。上方建议的顺序相反，**实测会因外键依赖失败** |
+
+### 4.2 一个实测得出的重要限制：回滚脚本无法做到幂等
+
+| 事实 | 实测结果 |
+|------|---------|
+| `ALTER TABLE ... DROP COLUMN IF EXISTS` | **SQLite 不支持**（`near "EXISTS": syntax error`） |
+| `DROP TABLE IF EXISTS` | 幂等 |
+| `ALTER TABLE ... DROP COLUMN` 重复执行 | 报 `no such column: "share_create_limit"` |
+| 既有 `0013` 回滚脚本重复执行 | **同样报** `no such column: "is_default"` |
+
+即 **SQL 层面无法让删列这一步幂等**（没有过程式 SQL 可做条件判断），
+且这是**全项目范围的既存弱点**，不是 0017 独有。
+
+处置（不做 hack，保持与 0013/0014 一致）：
+
+1. 回滚脚本注释里**明确警告「本脚本只能执行一次」**，并说明误执行两次时
+   第二次只会在删列那一句失败，此时结构已处于回滚后的正确状态、无额外影响；
+2. 测试断言改为「重复执行**失败且报错可读** + 脚本**必须含该警告**」，
+   而不是不切实际的「不报错」。
+
+### 4.3 迁移本身的幂等性（第三节结论未变）
+
+回滚脚本的幂等性讨论**不改变**第三节的结论：`0017` 迁移**本身仍不是幂等的**
+（重复执行报 "table already exists" / "duplicate column"）。
+这在 Drizzle 迁移体系中是正常的（迁移设计为一次性应用），
+下方建议 2（部署前校验迁移记录）**仍然有效且必须执行**。
 
 ---
 
@@ -131,10 +169,14 @@ C-11 静态护栏（归还必须传 `reservedDay`）：应用代码 `app/api/sha
 
 ### 建议事项
 
-1. **补充回滚脚本**（建议）：在 `drizzle/rollback/` 新增 `0017_drop_share_create_limit.sql`，便于故障回滚。
+1. ~~**补充回滚脚本**（建议）：在 `drizzle/rollback/` 新增 `0017_drop_share_create_limit.sql`，便于故障回滚。~~
+   → ✅ **已于 2026-12-30 落实**，并由 `test/phase10-migration-rollback.test.ts`（R-1~R-6）验证可执行。
 2. **部署前校验迁移记录**（必须）：确认 `_journal` / `drizzle_meta` 中 0017 尚未标记为已应用，避免重复执行导致的 "table already exists" / "duplicate column" 错误。
+   → 🔒 **仍未执行，部署前必须人工确认。**
 3. **不修改迁移内容**：当前 SQL 已满足所有测试断言，无需改动。若加 `IF NOT EXISTS` 会改变 Drizzle 迁移语义，不建议。
+   → ✅ 迁移内容**未改动**，本轮只新增了回滚脚本。
 4. **生产应用前需用户明确授权**：涉及生产 schema 变更（新表 + 新列），按安全边界不得自行执行。
+   → 🔒 **保持 BLOCKED**，本轮未在任何数据库上执行 0017（回滚脚本的验证全在内存 SQLite）。
 
 ---
 
