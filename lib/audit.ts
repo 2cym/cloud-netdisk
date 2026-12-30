@@ -14,11 +14,19 @@ export const AUDIT_ACTIONS = {
   userPromote: "user.promote",
   userDemote: "user.demote",
   userQuotaUpdate: "user.quota.update",
+  userDownloadQuotaUpdate: "user.download_quota.update",
+  userShareLimitUpdate: "user.share_limit.update",
   userPermissionsUpdate: "user.permissions.update",
   fileDelete: "file.delete",
+  fileRename: "file.rename",
+  fileMove: "file.move",
+  fileRenameMove: "file.rename_move",
+  fileBatchDelete: "file.batch_delete",
+  fileBatchMove: "file.batch_move",
   trashEmpty: "trash.empty",
   shareCreate: "share.create",
   shareDelete: "share.delete",
+  nodeCreate: "node.create",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -30,11 +38,19 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.userPromote]: "设为管理员",
   [AUDIT_ACTIONS.userDemote]: "取消管理员",
   [AUDIT_ACTIONS.userQuotaUpdate]: "调整配额",
+  [AUDIT_ACTIONS.userDownloadQuotaUpdate]: "调整下载配额",
+  [AUDIT_ACTIONS.userShareLimitUpdate]: "调整分享创建上限",
   [AUDIT_ACTIONS.userPermissionsUpdate]: "修改权限",
   [AUDIT_ACTIONS.fileDelete]: "删除文件",
+  [AUDIT_ACTIONS.fileRename]: "重命名文件",
+  [AUDIT_ACTIONS.fileMove]: "移动文件",
+  [AUDIT_ACTIONS.fileRenameMove]: "重命名并移动文件",
+  [AUDIT_ACTIONS.fileBatchDelete]: "批量删除文件",
+  [AUDIT_ACTIONS.fileBatchMove]: "批量移动文件",
   [AUDIT_ACTIONS.trashEmpty]: "清空回收站",
   [AUDIT_ACTIONS.shareCreate]: "创建分享",
   [AUDIT_ACTIONS.shareDelete]: "取消分享",
+  [AUDIT_ACTIONS.nodeCreate]: "新建存储节点",
 };
 
 function stringifyDetails(details: unknown): string | null {

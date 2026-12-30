@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { eq } from "drizzle-orm";
 import { getDb, type Env } from "@/lib/db";
-import { files, shares } from "@/drizzle/schema";
+import { files, shares, users } from "@/drizzle/schema";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import {
@@ -13,6 +13,19 @@ import {
   rangeNotSatisfiable,
 } from "@/lib/download-response";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  expectedDownloadBytes,
+  releaseDownloadQuota,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
+import {
+  isShareLimitReached,
+  releaseShareDownload,
+  reserveShareDownload,
+} from "@/lib/share-limits";
 import {
   readCookie,
   shareUnlockCookieName,
@@ -87,27 +100,84 @@ export async function GET(
   // 续传段（起点 > 0）与后缀区间（bytes=-N）都不再计数。
   const isFirstSegment = isFirstRangeSegment(range);
 
+  // ---- 下载次数上限：原子占用（先于任何上游读取）----
+  // 上限判定与计数必须是**同一条原子语句**，否则两个并发请求会双双越过上限。
+  // 续传段不再计数，但链接已失效时同样要挡住。
+  let reservedSlot = false;
+  if (isFirstSegment) {
+    const slot = await reserveShareDownload(db, share.id);
+    if (!slot.ok) {
+      return NextResponse.json({ error: "share_limit_reached" }, { status: 410 });
+    }
+    reservedSlot = true;
+  } else if (isShareLimitReached(share)) {
+    return NextResponse.json({ error: "share_limit_reached" }, { status: 410 });
+  }
+
   // 分享下载同样按被分享文件自身的 nodeId 定位节点
   let storage;
   try {
     storage = await getStorageForNode(db, e, file.nodeId);
   } catch (err) {
     const resp = storageErrorResponse(err);
-    if (resp) return resp;
+    if (resp) {
+      if (reservedSlot) await releaseShareDownload(db, share.id);
+      return resp;
+    }
     throw err;
+  }
+
+  // ---- 配额预扣：按**分享所有者**计费 ----
+  // 分享下载消耗的是所有者账号的 B2 额度（流量最终都记在所有者头上），
+  // 所以额度必须扣在 share.userId 上，而不是访客身上（访客可能根本没有账号）。
+  const owner = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, share.userId))
+    .get();
+
+  const chargedBytes = expectedDownloadBytes(range, file.size);
+  const reserve = await reserveDownloadQuota(
+    db,
+    share.userId,
+    owner?.email,
+    chargedBytes,
+  );
+  if (!reserve.ok) {
+    // 配额没预扣成 → 把刚占用的下载次数还回去
+    if (reservedSlot) await releaseShareDownload(db, share.id);
+    return NextResponse.json(
+      {
+        error: DOWNLOAD_QUOTA_ERROR,
+        used: reserve.used,
+        quota: reserve.quota,
+      },
+      {
+        status: DOWNLOAD_QUOTA_STATUS,
+        headers: { "Retry-After": String(secondsUntilUtcMidnight()) },
+      },
+    );
   }
 
   const upstream = await storage.getObject(file.r2Key, range);
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     // 与主下载口同一套映射：上游拒绝/故障不能报成「文件不存在」
+    await releaseDownloadQuota(db, share.userId, chargedBytes, reserve.day);
+    if (reservedSlot) await releaseShareDownload(db, share.id);
     return await upstreamFailureResponse(upstream);
   }
 
   // If-Range 前置条件：客户端续传的那份已经过期 → 412（不计数）
   const precondition = checkIfRange(req, upstream);
-  if (precondition) return precondition;
+  if (precondition) {
+    await releaseDownloadQuota(db, share.userId, chargedBytes, reserve.day);
+    if (reservedSlot) await releaseShareDownload(db, share.id);
+    return precondition;
+  }
 
   if (upstream.status === 416) {
+    await releaseDownloadQuota(db, share.userId, chargedBytes, reserve.day);
+    if (reservedSlot) await releaseShareDownload(db, share.id);
     return rangeNotSatisfiable(file.size, upstream);
   }
 
@@ -119,23 +189,8 @@ export async function GET(
     mime: file.mime,
   });
 
-  // 计数放在上游确实返回内容之后：越界（416）或对象缺失不该被算作一次下载。
-  if (isFirstSegment) {
-    await countDownload(db, share);
-  }
-
+  // 计数已在上游读取之前**原子占用**（见上面的 reserveShareDownload）：
+  // 上限判定与计数必须同一条语句，否则并发请求会双双越过上限；
+  // 若上游随后失败（403/412/416），那里会把这个次数还回去。
   return response;
-}
-
-/** 分享下载计数 +1（失败不影响下载本身） */
-async function countDownload(
-  db: ReturnType<typeof getDb>,
-  share: { id: string; downloadCount?: number | null },
-) {
-  await db
-    .update(shares)
-    .set({ downloadCount: (share.downloadCount ?? 0) + 1 })
-    .where(eq(shares.id, share.id))
-    .run()
-    .catch(() => {});
 }

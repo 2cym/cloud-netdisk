@@ -2,9 +2,18 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Link2, Loader2, Check, Copy, Lock, X } from "lucide-react";
+import { Link2, Loader2, Check, Copy, Lock, X, Clock, Download } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { isMainAdmin } from "@/lib/roles";
+
+/** 有效期预设（小时）：0 = 永久 */
+const EXPIRY_PRESETS = [
+  { label: "1 小时", hours: 1 },
+  { label: "1 天", hours: 24 },
+  { label: "7 天", hours: 168 },
+  { label: "30 天", hours: 720 },
+  { label: "永久", hours: 0 },
+] as const;
 
 export function ShareDialog({
   fileId,
@@ -18,6 +27,9 @@ export function ShareDialog({
   const [url, setUrl] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [customToken, setCustomToken] = useState("");
+  // 默认「永久」：与改动前的行为一致，不静默改变用户既有预期
+  const [expiryHours, setExpiryHours] = useState<number>(0);
+  const [maxDownloads, setMaxDownloads] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -25,6 +37,13 @@ export function ShareDialog({
   async function create() {
     setBusy(true);
     setError(null);
+    const maxRaw = maxDownloads.trim();
+    const max = maxRaw === "" ? null : Number(maxRaw);
+    if (max !== null && (!Number.isFinite(max) || max < 0)) {
+      setBusy(false);
+      setError("下载次数上限必须是非负整数");
+      return;
+    }
     const res = await fetch("/api/shares", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -33,12 +52,28 @@ export function ShareDialog({
         password: password.trim() || undefined,
         // 仅主管理员可携带自定义短链（后端二次强校验）
         customToken: isMainAdminMe && customToken.trim() ? customToken.trim() : undefined,
+        // 有效期（0 = 永久）与下载次数上限（省略 = 不限）
+        expiresInHours: expiryHours,
+        maxDownloads: max === null ? undefined : Math.floor(max),
       }),
     });
-    const data = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+    const data = (await res.json().catch(() => null)) as
+      | { url?: string; error?: string }
+      | null;
     setBusy(false);
     if (!res.ok || !data?.url) {
-      setError(data?.error === "folder_not_shareable" ? "文件夹不能分享" : "创建分享失败");
+      const code = data?.error;
+      setError(
+        code === "folder_not_shareable"
+          ? "文件夹不能分享"
+          : code === "invalid_expiry"
+            ? "有效期取值不合法"
+            : code === "invalid_max_downloads"
+              ? "下载次数上限取值不合法"
+              : code === "share_create_limit_exceeded"
+                ? "今日分享创建次数已达上限，次日（UTC 00:00）恢复"
+                : "创建分享失败",
+      );
       return;
     }
     setUrl(new URL(data.url, window.location.origin).toString());
@@ -103,6 +138,37 @@ export function ShareDialog({
                 />
               </label>
             )}
+            {/* 有效期与下载次数上限：防止一个永久链接无限消耗所有者的下载额度 */}
+            <label className="block">
+              <span className="text-[12px] text-ink-500 inline-flex items-center gap-1">
+                <Clock className="size-3" strokeWidth={1.8} /> 有效期
+              </span>
+              <select
+                value={expiryHours}
+                onChange={(e) => setExpiryHours(Number(e.target.value))}
+                className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
+              >
+                {EXPIRY_PRESETS.map((p) => (
+                  <option key={p.hours} value={p.hours}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[12px] text-ink-500 inline-flex items-center gap-1">
+                <Download className="size-3" strokeWidth={1.8} /> 下载次数上限（留空 = 不限）
+              </span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={maxDownloads}
+                onChange={(e) => setMaxDownloads(e.target.value)}
+                placeholder="例如 10"
+                className="mt-1 w-full h-9 rounded-md border border-hairline bg-white px-3 text-[13px] outline-none transition focus:border-ink-400"
+              />
+            </label>
             {error && <div className="text-[12px] text-ink-600">{error}</div>}
             <motion.button
               whileTap={{ scale: 0.98 }}

@@ -10,6 +10,14 @@ import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import { checkIfRange, parseRangeHeader, resolveLastModified } from "@/lib/download-response";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  expectedDownloadBytes,
+  releaseDownloadQuota,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
 
 /**
  * 在线预览：把客户端的 Range 原样转发给 B2，并把 200/206/416 与
@@ -73,13 +81,13 @@ async function resolveFile(id: string) {
   if (!row || row.isFolder || !row.r2Key) {
     return { error: NextResponse.json({ error: "not_found" }, { status: 404 }) };
   }
-  return { e, db, row };
+  return { e, db, row, session };
 }
 
 async function buildResponse(req: Request, id: string, withBody: boolean) {
   const resolved = await resolveFile(id);
   if ("error" in resolved) return resolved.error;
-  const { e, db, row } = resolved;
+  const { e, db, row, session } = resolved;
 
   // Range 必须先归一化再转发：
   // 多段 Range 会让上游返回 multipart/byteranges（本路由会用 DB 里的 mime
@@ -97,25 +105,48 @@ async function buildResponse(req: Request, id: string, withBody: boolean) {
     throw err;
   }
 
+  // ---- 配额预扣：预览同样从 B2 取真实字节，必须计入每日下载配额 ----
+  //
+  // 否则「每日下载限额」可以被预览口完全绕过（预览拉的是文件本体，不是元数据）。
+  // HEAD 不取 body（只回响应头），**不消耗**额度；只有 GET 预扣。
+  // 口径与四处下载入口一致：无 Range → 整个文件；有 Range → 该分段长度。
+  const chargedBytes = withBody ? expectedDownloadBytes(range, row.size) : 0;
+  const reserve = await reserveDownloadQuota(
+    db,
+    session.user.id,
+    session.user.email,
+    chargedBytes,
+  );
+  if (!reserve.ok) {
+    return quotaExceededResponse(reserve);
+  }
+
   let upstream: Response;
   try {
     upstream = await storage.getObject(row.r2Key as string, range);
   } catch (err) {
     console.error("Preview upstream error:", err);
+    // 一个字节都没传出去 → 归还预扣的额度
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     return NextResponse.json({ error: "upstream_error" }, { status: 502 });
   }
 
   if (!upstream.ok && upstream.status !== 416) {
     // 与下载口同一套映射：上游拒绝（配额触顶）/故障 ≠ 文件不存在
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     return await upstreamFailureResponse(upstream);
   }
 
   // If-Range 前置条件：媒体续传（拖动进度条）时发现版本已变 → 412
   const precondition = checkIfRange(req, upstream);
-  if (precondition) return precondition;
+  if (precondition) {
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
+    return precondition;
+  }
 
   // 非法/越界 Range：按 S3 语义回 416，并带上总长度
   if (upstream.status === 416) {
+    await releaseDownloadQuota(db, session.user.id, chargedBytes, reserve.day);
     const headers = new Headers({
       "Content-Range": upstream.headers.get("content-range") || `bytes */${row.size}`,
       "Accept-Ranges": "bytes",
@@ -178,4 +209,19 @@ export async function HEAD(
   { params }: { params: { id: string } },
 ) {
   return buildResponse(req, params.id, false);
+}
+
+/** 配额超限的响应：429 + Retry-After（下一个 UTC 日零点），与四处下载入口一致 */
+function quotaExceededResponse(check: { used: number; quota: number }) {
+  return NextResponse.json(
+    {
+      error: DOWNLOAD_QUOTA_ERROR,
+      used: check.used,
+      quota: check.quota,
+    },
+    {
+      status: DOWNLOAD_QUOTA_STATUS,
+      headers: { "Retry-After": String(secondsUntilUtcMidnight()) },
+    },
+  );
 }

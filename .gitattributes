@@ -1,0 +1,98 @@
+# 行尾策略：SHA256 交付清单覆盖的文本文件统一固定 LF。
+#
+# 背景：本仓库 core.autocrlf=true 且原先没有根 .gitattributes，
+# 导致同一份文件在不同检出方式下可能是 LF 也可能是 CRLF，
+# 使得 research/phase4-recheck/SHA256SUMS.txt 里的源文件哈希无法跨机器复算。
+# 下面这些文件是第四阶段审计与复审（S-1 / S-6 / S-2）实际改动过的文件，
+# 固定为 LF 后，任何平台检出得到的字节完全一致。
+#
+# 注意：路径里的方括号目录（app/api/admin/users/[id]）在 .gitattributes 中
+# 按 gitignore 规则会被解释为字符类，因此统一用 app/api/admin/users/** 覆盖。
+
+.gitattributes                   text eol=lf
+app/admin/users/page.tsx               text eol=lf
+app/settings/page.tsx                  text eol=lf
+app/api/admin/users/**                 text eol=lf
+app/api/admin/usage/class-b/route.ts   text eol=lf
+app/api/download/**                    text eol=lf
+app/api/s/**                           text eol=lf
+app/api/open/**                        text eol=lf
+app/api/shares/route.ts                text eol=lf
+app/api/admin/shares/route.ts          text eol=lf
+app/drive/shares/page.tsx              text eol=lf
+app/admin/shares/page.tsx              text eol=lf
+app/s/**                               text eol=lf
+components/ShareDialog.tsx             text eol=lf
+lib/permissions.ts                     text eol=lf
+lib/auth.ts                            text eol=lf
+lib/wallpaper.tsx                      text eol=lf
+lib/audit.ts                           text eol=lf
+lib/download-quota.ts                  text eol=lf
+lib/share-limits.ts                    text eol=lf
+lib/file-move.ts                      text eol=lf
+lib/webdav/handler.ts                  text eol=lf
+drizzle/**                             text eol=lf
+docs/pre-deploy-decisions.md           text eol=lf
+test/helpers/auth-session.ts           text eol=lf
+test/phase4-permission-auth.test.ts    text eol=lf
+test/phase4-permission-semantics.test.ts text eol=lf
+test/class-b-monitor.test.ts           text eol=lf
+test/phase4-combined.test.ts           text eol=lf
+test/download-quota.test.ts            text eol=lf
+test/share-limits.test.ts              text eol=lf
+test/file-move.test.ts                 text eol=lf
+
+# 第七阶段（文件重命名 / 移动）新增与改动的文件
+app/api/files/**                       text eol=lf
+app/api/folders/**                     text eol=lf
+app/drive/page.tsx                     text eol=lf
+components/FileCard.tsx                text eol=lf
+components/MoveDialog.tsx              text eol=lf
+
+# 第八阶段（批量操作）新增与改动的文件
+lib/file-batch.ts                      text eol=lf
+components/BatchToolbar.tsx            text eol=lf
+test/file-batch.test.ts                text eol=lf
+
+# 第九阶段（运营权限与资源治理）A-1 修复及证据文件
+test/phase9-permission-fallback.test.ts text eol=lf
+test/phase9-1-quota-bypass.test.ts  text eol=lf
+test/phase9-1-permission-redteam.test.ts text eol=lf
+test/phase10-node-audit.test.ts    text eol=lf
+.audit/phase4/p9-perm-probe.ts          text eol=lf
+.audit/phase4/p9-legacy-probe.ts        text eol=lf
+
+# 第九点一阶段（独立验收）修复涉及的文件
+app/api/preview/**                text eol=lf
+app/api/thumbnail/**              text eol=lf
+app/api/admin/nodes/**            text eol=lf
+app/api/shares/route.ts           text eol=lf
+
+# 第九点二阶段（独立最终审计）修复与新增测试
+app/api/register/route.ts         text eol=lf
+test/phase9-2-quota-abuse.test.ts         text eol=lf
+test/phase9-2-registration-auth.test.ts   text eol=lf
+
+# 第十阶段方向 B（分享用户级创建上限）
+test/phase10-share-create-limit.test.ts   text eol=lf
+
+# 第十阶段收尾（Phase 5 交付 + 第二轮独立审查）新增与改动的文件
+# 这些文件被 research/phase5-final-review/SHA256SUMS_PHASE5_FINAL.txt 收录，
+# 固定 LF 后清单在任意平台检出都可复算。
+app/api/me/**                            text eol=lf
+research/phase10-a-b2-static-analysis.md text eol=lf
+research/phase10-b-security-pre-review.md text eol=lf
+test/admin-nodes-health.test.ts          text eol=lf
+test/me-download-quota.test.ts           text eol=lf
+research/phase5-final-review/**          text eol=lf
+app/admin/nodes/page.tsx                 text eol=lf
+components/QuotaBadge.tsx                text eol=lf
+components/Topbar.tsx                    text eol=lf
+test/phase5-frontend-guard.test.ts      text eol=lf
+test/phase10-migration-rollback.test.ts  text eol=lf
+test/ci-pr-gate.test.ts                  text eol=lf
+test/phase10-a-billing-guard.test.ts     text eol=lf
+lib/class-b-monitor.ts                   text eol=lf
+lib/download-response.ts                 text eol=lf
+.github/workflows/pr-gate.yml            text eol=lf
+research/phase5-final-review/**          text eol=lf

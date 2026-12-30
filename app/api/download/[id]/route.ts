@@ -15,6 +15,14 @@ import {
   rangeNotSatisfiable,
 } from "@/lib/download-response";
 import { upstreamFailureResponse } from "@/lib/upstream-error";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  expectedDownloadBytes,
+  releaseDownloadQuota,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
 
 /**
  * GET /api/download/{id}
@@ -97,6 +105,20 @@ export async function GET(
   // 命中这个组合时改走中转，代价只是这一次请求多一跳 Worker。
   const wantVersionCheck = Boolean(rawRange) && Boolean(ifRange);
   if (!forceProxy && !range && !wantVersionCheck) {
+    // ---- 直传的配额预扣：必须在签发预签名 URL **之前** ----
+    // 直传一旦签发，浏览器就会直接向 B2 取数，应用再也无法收回，
+    // 因此额度必须先扣下，否则限额可以被无限绕过。
+    // 直传看不到真实字节，按文件大小估算（见 lib/download-quota.ts 的计量口径）。
+    const directReserve = await reserveDownloadQuota(
+      db,
+      session.user.id,
+      session.user.email,
+      row.size,
+    );
+    if (!directReserve.ok) {
+      return quotaExceededResponse(directReserve);
+    }
+
     try {
       const signedUrl = await storage.presignGet(row.r2Key, 600, {
         // 直传的最终响应由 B2 产生，文件名与类型必须由 B2 带上：
@@ -118,10 +140,27 @@ export async function GET(
     } catch (err) {
       // 签名失败时退回中转，保证下载功能不中断（不吞错，只降级）
       console.error("[download] 预签名失败，回退中转:", err);
+      // 直传没有真正发生 → 把刚才预扣的额度还回去，
+      // 下面的中转路径会按实际请求重新预扣。
+      await releaseDownloadQuota(db, session.user.id, row.size, directReserve.day);
     }
   }
 
   // ---- 中转模式：Range 透传 + 流式回吐 ----
+  //
+  // 配额预扣放在**取上游之前**：超限时不应该先去 B2 拉数据
+  // （那会白白消耗 B2 额度，正是这个功能要省的东西）。
+  const proxyBytes = expectedDownloadBytes(range, row.size);
+  const proxyReserve = await reserveDownloadQuota(
+    db,
+    session.user.id,
+    session.user.email,
+    proxyBytes,
+  );
+  if (!proxyReserve.ok) {
+    return quotaExceededResponse(proxyReserve);
+  }
+
   const upstream = await storage.getObject(row.r2Key, range);
 
   // 上游错误优先：配额触顶(403)/凭据失效(401)/对象缺失(404) 不能被 412 掩盖
@@ -129,15 +168,21 @@ export async function GET(
     // 上游拒绝 / 故障 ≠ 文件不存在：
     // 403（配额触顶）、401（凭据失效）、5xx 等都映射成 5xx，
     // 只有真正的 404 才回「文件不存在」。
+    // 这次请求一个字节都没传出去 → 归还预扣的额度。
+    await releaseDownloadQuota(db, session.user.id, proxyBytes, proxyReserve.day);
     return await upstreamFailureResponse(upstream);
   }
 
   // If-Range 前置条件：客户端声明的「我手上那份」已经不是当前版本 → 412。
   // 必须在错误分类之后判断，否则上游 403 会被误报成 412（排障方向全错）。
   const precondition = checkIfRange(req, upstream);
-  if (precondition) return precondition;
+  if (precondition) {
+    await releaseDownloadQuota(db, session.user.id, proxyBytes, proxyReserve.day);
+    return precondition;
+  }
 
   if (upstream.status === 416) {
+    await releaseDownloadQuota(db, session.user.id, proxyBytes, proxyReserve.day);
     return rangeNotSatisfiable(row.size, upstream);
   }
 
@@ -148,4 +193,19 @@ export async function GET(
     name: row.name,
     mime: row.mime,
   });
+}
+
+/** 配额超限的响应：429 + Retry-After（下一个 UTC 日零点） */
+function quotaExceededResponse(check: { used: number; quota: number }) {
+  return NextResponse.json(
+    {
+      error: DOWNLOAD_QUOTA_ERROR,
+      used: check.used,
+      quota: check.quota,
+    },
+    {
+      status: DOWNLOAD_QUOTA_STATUS,
+      headers: { "Retry-After": String(secondsUntilUtcMidnight()) },
+    },
+  );
 }

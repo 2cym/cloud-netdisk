@@ -1,0 +1,39 @@
+# 文件重命名 / 移动功能 · 交付物 SHA256 校验清单
+# 生成时间: 2026-12-26 16:41:00 +08:00
+# 格式: <sha256>  <相对仓库根目录的路径>
+# 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase7-file-move/SHA256SUMS.txt
+#          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
+# 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
+#          仓库根 .gitattributes 把本清单覆盖的源码也固定为 LF；
+#          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
+
+# ---------- 交付报告 (2 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
+88121a3eeae17ee1680cb4c8e7ba46c009c046ed8b70422e00e6d7fb2b651721  research/phase7-file-move/FILE_MOVE_FEATURE_REPORT.md
+3ae73fb0f7d8dadee70af967e358c890b8e40e93a9c9450a20e7467e22a840f1  research/phase7-file-move/README.md
+
+# ---------- 交付目录支持文件 ----------
+0870fc52e3e8eb521f53b2f84a7faad08b5d0fa42b880526a507732c79175f6a  research/phase7-file-move/.gitattributes
+
+# ---------- 仓库根 .gitattributes（行尾锁定，决定上面各文件在全新检出下的字节）----------
+ff1e6e494397e65ca7f1e233ec8b6d84574a515388ae755ee3283bf3d3e7ae80  .gitattributes
+
+# ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
+72b844c41d9f0be74e79db511d4ce3c0e70407e1d81712e954591d8d9a237a42  .audit/phase4/mv-red-green-verification.log
+e674ddb849b8d81aef275442a2e341969cfb3db51d4605daf151663cdb1c61ee  .audit/phase4/run-mv-red-green.ps1
+cb4076984323e0208dcc1237a55c06bf500deef04dda72f9241cd7e96f9bfb41  .audit/phase4/mv-sql-probe3.ts
+eead9bc5527791a6cb75e9ac6a19dfd44e320aa178e83a754079abd54b6f65e8  .audit/phase4/mv-insert-probe.ts
+8101ff6b81687fda344aa7ce63d1a94a6f592446cfe4c6c8c9e477a1a7cdf9f1  .audit/phase4/recheck-windows-regression.log
+e03995e688e72537ec1755c8b529762dfcd3811ca21e0fbddb0425d6ee8703c3  .audit/phase4/recheck-linux-integration.log
+7cc1843fb38a31ae1ed6f5f1bcffec21722342ec2e05253e565342ae2e486d52  .audit/phase4/snapshot-chain-verify.txt
+
+# ---------- 本轮新增/改动的源文件（相对仓库根）----------
+edb40bd1a357dcfb44eb3ebd00f6cd97f54637d78e40bee152a15f9d4845d09c  lib/file-move.ts
+e4b98d629c6bb5d2b4db6b026d59547675ceb72abe986975c9b21a3cfe7c4757  lib/audit.ts
+1d44887b2ad720b8f634f4ec2f68c33e9dfcdc5df09b9227af4305b5b18d3122  app/api/files/route.ts
+70292dd7e78080af543892cfa1a28067954f5ce47ee50c2b6a1254b35150add0  app/api/files/[id]/route.ts
+1cab24422a41c95e6be6bcdbbe605ab84e575e09b1dddb8fb385e396cf089469  app/api/folders/tree/route.ts
+a8787eab9b00df7ca25ea5f57e906d31ddd6bc123d0b12f5e4d951b9bfc7065e  app/api/open/files/route.ts
+86999ad84dd6478fb222ed595ad68c0ec211e28ac1618125b30e25c478002d8b  components/FileCard.tsx
+7a93aa2864962cb4a5e5394d7fa7d3179004c0d14f1c70ea3ccdd420b3fd31a7  components/MoveDialog.tsx
+8cfa942ed4467e9d863efefde56d69e3a5fd8582d35d442ae42a34e55625e43e  app/drive/page.tsx
+5da022e038696633c28d6c6cb127e1ba4f513c3e10246fa5c2394e1860142095  test/file-move.test.ts

@@ -68,6 +68,12 @@ Cannot download file, download bandwidth or transaction (Class B) cap exceeded.
 - 若希望进一步压低 B2 下载配额，可考虑：给下载接口加**每用户每日下载流量配额**
   （`lib/quota.ts` 已有上传配额的现成模式可参考），或引导用户用「分享链接 + 短时效」替代重复下载。
 
+> ✅ **「每用户每日下载流量配额」已于 2026-12-26 实现**（迁移 `0015_tiny_zzzax.sql`，
+> 核心库 `lib/download-quota.ts`，覆盖全部 5 个下载出口；默认不限额、存量账号零影响）。
+> 实施细节、红绿验证与回归结果见
+> [`research/phase5-download-quota/DOWNLOAD_QUOTA_FEATURE_REPORT.md`](../research/phase5-download-quota/DOWNLOAD_QUOTA_FEATURE_REPORT.md)。
+> 因此**这一项不再是待决事项**，剩下的只有「要不要给某个账号开限额」这一运营选择。
+
 ### 待补测
 
 `docs/download-optimization.md` 中「优化后」的 Range 分段与断点续传数值，

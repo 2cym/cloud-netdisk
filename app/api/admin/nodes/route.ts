@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { files, storageNodes } from "@/drizzle/schema";
-import { requirePermission } from "@/lib/authz";
+import { requirePermission, type AdminCtx } from "@/lib/authz";
+import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
 
 export const runtime = "nodejs";
 
@@ -49,6 +50,8 @@ export async function GET() {
     accessKeyMasked: maskKey(n.accessKey),
     hasSecret: Boolean(n.secretKey),
     isActive: Boolean(n.isActive),
+    // 默认节点标识：新建文件优先落到它（至多一个，由数据库部分唯一索引保证）
+    isDefault: Boolean(n.isDefault),
     usedBytes: usage.get(n.id) ?? 0,
   }));
 
@@ -77,6 +80,8 @@ export async function POST(req: Request) {
     accessKey?: string;
     secretKey?: string;
     bucketName?: string;
+    /** 是否把新节点直接设为默认节点 */
+    isDefault?: boolean;
   } | null;
 
   if (!body?.accessKey || !body?.secretKey) {
@@ -109,6 +114,38 @@ export async function POST(req: Request) {
   const name = body.name?.trim() || `节点-${Date.now()}`;
 
   const id = crypto.randomUUID();
+  const isDefault = body.isDefault === true;
+
+  if (isDefault) {
+    // 新节点直接作为默认：先清掉旧的默认，再插入新的默认。
+    // 放在同一个 batch 里（D1 的 batch 是事务性的），配合数据库的部分唯一索引，
+    // 保证「至多一个默认节点」在并发下也成立。
+    const statements = [
+      db.update(storageNodes).set({ isDefault: false }),
+      db.insert(storageNodes).values({
+        id,
+        name,
+        endpoint,
+        region,
+        accessKey,
+        secretKey,
+        bucketName,
+        isActive: true,
+        isDefault: true,
+      }),
+    ];
+    await db.batch(statements as any);
+    await writeAuditNodeCreate(authz.ctx, {
+      id,
+      name,
+      endpoint,
+      region,
+      bucketName,
+      isDefault: true,
+    });
+    return NextResponse.json({ ok: true, id, isDefault: true }, { status: 201 });
+  }
+
   await db.insert(storageNodes).values({
     id,
     name,
@@ -118,7 +155,54 @@ export async function POST(req: Request) {
     secretKey,
     bucketName,
     isActive: true,
+    isDefault: false,
   });
 
-  return NextResponse.json({ ok: true, id }, { status: 201 });
+  await writeAuditNodeCreate(authz.ctx, {
+    id,
+    name,
+    endpoint,
+    region,
+    bucketName,
+    isDefault: false,
+  });
+
+  return NextResponse.json({ ok: true, id, isDefault: false }, { status: 201 });
+}
+
+/**
+ * 记录「新建存储节点」的审计日志。
+ *
+ * 【为什么必须有】新建节点（尤其带 isDefault 时）会**改变之后所有新上传文件的落点**，
+ * 是影响面最大的基础设施变更之一；而本接口此前完全没有留痕，
+ * 出了事无法回答「谁在什么时候把默认节点换到了哪里」。
+ *
+ * 【绝不记录密钥】details 里**不含** accessKey / secretKey，
+ * 只有已脱敏的 accessKey 前缀（maskKey）与非敏感的 endpoint / region / bucketName。
+ * 审计日志是明文存储的，任何凭据进入它都等于泄露。
+ */
+async function writeAuditNodeCreate(
+  ctx: AdminCtx,
+  node: {
+    id: string;
+    name: string;
+    endpoint: string;
+    region: string;
+    bucketName: string;
+    isDefault: boolean;
+  },
+) {
+  await writeAuditLog(
+    ctx.e,
+    { id: ctx.userId, email: ctx.email },
+    AUDIT_ACTIONS.nodeCreate,
+    node.id,
+    {
+      name: node.name,
+      endpoint: node.endpoint,
+      region: node.region,
+      bucketName: node.bucketName,
+      isDefault: node.isDefault,
+    },
+  );
 }

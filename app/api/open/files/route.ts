@@ -5,6 +5,11 @@ import { and, eq, inArray, isNull, like } from "drizzle-orm";
 import { files } from "@/drizzle/schema";
 import { requireApiUser } from "@/lib/authz";
 import { collectSubtree } from "@/lib/file-tree";
+import {
+  changedRows,
+  guardedCreateInsert,
+  guardedMoveUpdate,
+} from "@/lib/file-move";
 
 /**
  * GET /api/open/files?parentId=&q=
@@ -97,35 +102,27 @@ export async function POST(req: Request) {
     }
   }
 
-  const dup = await db
-    .select({ id: files.id })
-    .from(files)
-    .where(
-      and(
-        eq(files.userId, userId),
-        eq(files.isDeleted, false),
-        eq(files.name, name),
-        parentId ? eq(files.parentId, parentId) : isNull(files.parentId),
-      ),
-    )
-    .get();
+  // 原子写入：NOT EXISTS 守卫写在 INSERT 语句里，
+  // 「判冲突」与「插入」由数据库在同一时刻裁决，避免先查后写的竞态。
+  // 同名口径：大小写不敏感；已软删除的条目与别的用户的条目不构成冲突。
+  // 守卫语句与 Web 端共用同一份定义（lib/file-move.ts），避免两处漂移。
+  const id = crypto.randomUUID();
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const inserted = await db.run(
+    guardedCreateInsert({
+      id,
+      userId,
+      name,
+      parentId,
+      isFolder: true,
+      createdAtSeconds: nowSeconds,
+    }),
+  );
 
-  if (dup) {
+  const changes = changedRows(inserted);
+  if (changes === 0) {
     return NextResponse.json({ error: "name_exists" }, { status: 409 });
   }
-
-  const now = new Date();
-  const id = crypto.randomUUID();
-  await db.insert(files).values({
-    id,
-    userId,
-    parentId,
-    name,
-    isFolder: true,
-    size: 0,
-    createdAt: now,
-    updatedAt: now,
-  });
 
   return NextResponse.json({ id, name, parentId, isFolder: true }, { status: 201 });
 }
@@ -183,6 +180,12 @@ export async function DELETE(req: Request) {
  * PATCH /api/open/files
  * Body: { id, name?, parentId? }
  * 重命名 / 移动（桌面端拖拽）。两个字段可同时传，按"先改名再移动"语义校验。
+ *
+ * 与 Web 端 `PATCH /api/files/[id]` **同一口径**：
+ *   - 同名判定大小写不敏感（此前用精确匹配，`报告.txt` 与 `报告.TXT` 能共存）；
+ *   - 写入用**一条条件式 UPDATE**（NOT EXISTS 守卫写在语句里），
+ *     不再是「先查后写」，并发下不会出现同名条目；
+ *   - 回收站里的条目不可改名/移动。
  */
 export async function PATCH(req: Request) {
   const authz = await requireApiUser(req);
@@ -271,33 +274,34 @@ export async function PATCH(req: Request) {
     }
   }
 
-  // 同目录重名校验（目标目录 + 目标名称）
-  const dup = await db
-    .select({ id: files.id })
-    .from(files)
-    .where(
-      and(
-        eq(files.userId, userId),
-        eq(files.isDeleted, false),
-        eq(files.name, nextName),
-        nextParentId ? eq(files.parentId, nextParentId) : isNull(files.parentId),
-      ),
-    )
-    .get();
+  // 原子写入：NOT EXISTS 守卫写在 UPDATE 语句里，
+  // 「判冲突」与「写入」由数据库在同一时刻裁决，避免先查后写的竞态。
+  // 子查询不引用被更新的行；只用 `c.id <> ?` 排除自身。
+  // 守卫语句与 Web 端共用同一份定义（lib/file-move.ts），避免两处漂移。
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const result = await db.run(
+    guardedMoveUpdate({
+      id,
+      userId,
+      nextName,
+      nextParentId,
+      updatedAtSeconds: nowSeconds,
+    }),
+  );
 
-  if (dup && dup.id !== node.id) {
+  const changes = changedRows(result);
+  if (changes === 0) {
+    // 守卫挡下：目标位置已有同名条目（或条目刚被别人删掉）
+    const after = await db
+      .select({ id: files.id, isDeleted: files.isDeleted })
+      .from(files)
+      .where(and(eq(files.id, id), eq(files.userId, userId)))
+      .get();
+    if (!after || after.isDeleted) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
     return NextResponse.json({ error: "name_exists" }, { status: 409 });
   }
-
-  await db
-    .update(files)
-    .set({
-      name: nextName,
-      parentId: nextParentId,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(files.id, node.id), eq(files.userId, userId)))
-    .run();
 
   return NextResponse.json({
     id: node.id,

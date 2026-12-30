@@ -1,0 +1,4 @@
+# 交付目录行尾锁定：保证 SHA256 清单在任何平台重新检出后都可复算。
+*.md text eol=lf
+*.txt text eol=lf
+.gitattributes text eol=lf

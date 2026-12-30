@@ -1,0 +1,10 @@
+# Phase 10 · 方向 A 前提复核（官方定价页取证）SHA-256 校验清单
+#
+# 分支：feature/phase9-1-quota-bypass-fix（隔离分支，承接 Phase 10-B）
+# 生成工具：Get-FileHash -Algorithm SHA256 (PowerShell)
+# 校验要求：须在**全新检出**上逐项复算，哈希必须匹配。
+#
+# 本清单只覆盖本轮新增的复核文档；不覆盖任何既有清单
+# （Phase 9 / 9.1 / 9.2 / 10-B 的清单在其对应提交上仍可复算）。
+
+ff679f5164443534cfab0827c22db28f54658fd6eabfd4c073fb438621feb374  research/phase9-operations-governance/PHASE10_A_BILLING_RECHECK.md

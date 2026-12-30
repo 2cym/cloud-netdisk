@@ -11,12 +11,17 @@ export type FolderTreeNode = {
   id: string;
   name: string;
   parentId: string | null;
+  /** 从根到当前节点的名称路径（含当前节点），用于「移动到」对话框展示 */
+  path: string[];
   children: FolderTreeNode[];
 };
 
 /**
- * 返回当前用户的文件夹树（仅 id / name / parentId）。
+ * 返回当前用户的文件夹树（仅 id / name / parentId / path）。
  * 扁平数据在服务端一次性组装成嵌套结构，前端无需递归查询。
+ *
+ * path 是「移动到」对话框需要的：同名文件夹可能出现在不同分支下，
+ * 只给名字用户分不清，把完整路径一并给出才可选择。
  */
 export async function GET() {
   const { env } = await getCloudflareContext({ async: true });
@@ -46,7 +51,7 @@ export async function GET() {
 
   const map = new Map<string, FolderTreeNode>();
   for (const r of rows) {
-    map.set(r.id, { id: r.id, name: r.name, parentId: r.parentId, children: [] });
+    map.set(r.id, { id: r.id, name: r.name, parentId: r.parentId, path: [], children: [] });
   }
 
   const roots: FolderTreeNode[] = [];
@@ -59,6 +64,14 @@ export async function GET() {
       roots.push(node);
     }
   }
+
+  // 计算 path：从根往下累加名称
+  const buildPath = (node: FolderTreeNode, prefix: string[]) => {
+    const next = [...prefix, node.name];
+    node.path = next;
+    for (const child of node.children) buildPath(child, next);
+  };
+  for (const r of roots) buildPath(r, []);
 
   const byName = (a: FolderTreeNode, b: FolderTreeNode) =>
     a.name.localeCompare(b.name, "zh-Hans-CN");

@@ -1,0 +1,20 @@
+# Phase 9 · 交付证据 SHA256 校验清单
+# 分支：docs/phase4-recheck @ 872b5cf
+# 生成工具：Get-FileHash -Algorithm SHA256 (PowerShell)
+# 校验要求：须在全新检出上逐项复算，哈希必须匹配。
+# 注意：SHA256SUMS.txt 自身不入列（无法自引用）。
+
+0870fc52e3e8eb521f53b2f84a7faad08b5d0fa42b880526a507732c79175f6a  research/phase9-operations-governance/.gitattributes
+345eed54d29849c586a8e4cf20301acb2b2f733b508f596b9187dddd7dcf4a0d  research/phase9-operations-governance/B2_SERVICE_ACCOUNT.md
+da590fd57c27078b1cd6badd7a2a88ac9d0a05c7c5c56a8aa31a4054dc6a41eb  research/phase9-operations-governance/DOWNLOAD_LIMITS.md
+95631232ab1c67c1491e8add6e492ed3c3649db9796e1c2aa65e66dcfa6a5435  research/phase9-operations-governance/LEGACY_PERMISSION_PLAN.md
+46dc136aa6d2f7f935d4f3f91352bfa463bfed9e9164d0f2e316e3cd64971f7b  research/phase9-operations-governance/PERMISSION_AUDIT.md
+c5bd7bbaf4d365c0d7620f4f3f05a50572cc7e5ef6f2cd6a00fbb97279c72306  research/phase9-operations-governance/README.md
+657ea69573169952399e8740eb53e1b182a9716bf27ff13a4054330f100500d2  research/phase9-operations-governance/RISK_REGISTER.md
+8cee68e9c5da7dbed3d64e52592fc73472ae840fec385bf900d3f9e21914747c  research/phase9-operations-governance/SHARE_LIMITS.md
+e78b3138181cb2315f71daf220cabea0f8a81a7c4c2d2d819051e53909ff5817  research/phase9-operations-governance/TEST_REPORT.md
+34e688f86a8da99ba6054faaa8fe0b5a5ef66f056359c35657eff1a881331349  test/phase9-permission-fallback.test.ts
+b1fcb324f01bc25b78f8b5450a2e3f4b99359578623adf1b8c116a960181eaf9  lib/auth.ts
+de5eac74ae1d751661ada2cc3b6aff2385d849692ef9f6b9f4fd9c087ac94ad8  lib/permissions.ts
+17eb5763e4a3a101b23532406d1547294da2b0795a6f50946e700565baae22e4  .audit/phase4/p9-perm-probe.ts
+e9892d74564e79b493bf094c130d25f9731f10aabe2f97411f35fda0e528bac9  .audit/phase4/p9-legacy-probe.ts

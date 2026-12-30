@@ -5,6 +5,11 @@ import { getDb, type Env } from "@/lib/db";
 import { files, shares } from "@/drizzle/schema";
 import { verifyPassword } from "@/lib/crypto";
 import { shareUnlockCookieName, shareUnlockProof } from "@/lib/share-cookie";
+import {
+  isShareExpired,
+  isShareLimitReached,
+  remainingDownloads,
+} from "@/lib/share-limits";
 
 export const runtime = "nodejs";
 
@@ -36,6 +41,10 @@ export async function GET(
   if (share.expiresAt && share.expiresAt.getTime() < Date.now()) {
     return NextResponse.json({ error: "share_expired" }, { status: 410 });
   }
+  // 下载次数上限：与过期同义（链接已不可用），用 410 而不是 403
+  if (isShareLimitReached(share)) {
+    return NextResponse.json({ error: "share_limit_reached" }, { status: 410 });
+  }
 
   return NextResponse.json({
     id: file.id,
@@ -43,6 +52,10 @@ export async function GET(
     size: file.size,
     mime: file.mime,
     requiresPassword: share.password != null,
+    expiresAt: share.expiresAt?.toISOString() ?? null,
+    maxDownloads: share.maxDownloads ?? null,
+    remainingDownloads: remainingDownloads(share),
+    downloadCount: share.downloadCount ?? 0,
   });
 }
 
@@ -68,6 +81,9 @@ export async function POST(
   }
   if (share.expiresAt && share.expiresAt.getTime() < Date.now()) {
     return NextResponse.json({ error: "share_expired" }, { status: 410 });
+  }
+  if (isShareLimitReached(share)) {
+    return NextResponse.json({ error: "share_limit_reached" }, { status: 410 });
   }
 
   const body = (await req.json().catch(() => null)) as { password?: string } | null;

@@ -45,12 +45,23 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await hashPassword(password);
-  await db.insert(users).values({
-    email,
-    name: body.name ? String(body.name) : email.split("@")[0],
-    passwordHash,
-    // 主管理员给 1TB 占位（代码层仍永久豁免，此值仅作展示）
-    quotaBytes: email === "cymcmx@outlook.com" ? 1099511627776 : 1073741824,
-  });
+  try {
+    await db.insert(users).values({
+      email,
+      name: body.name ? String(body.name) : email.split("@")[0],
+      passwordHash,
+      // 主管理员给 1TB 占位（代码层仍永久豁免，此值仅作展示）
+      quotaBytes: email === "cymcmx@outlook.com" ? 1099511627776 : 1073741824,
+    });
+  } catch (err) {
+    // 并发注册同一 email 时，上面的「查」会双双查不到，
+    // 第二个 INSERT 撞 email 唯一约束 → 未捕获的 SQLite 错误会变成 500。
+    // 这里把它翻译成与串行路径一致的 409，排障方向才对。
+    const msg = String((err as Error)?.message ?? err);
+    if (/UNIQUE constraint failed: users\.email/i.test(msg)) {
+      return NextResponse.json({ error: "email_exists" }, { status: 409 });
+    }
+    throw err;
+  }
   return NextResponse.json({ ok: true }, { status: 201 });
 }

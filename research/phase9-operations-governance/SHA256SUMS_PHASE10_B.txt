@@ -1,0 +1,44 @@
+# Phase 10 · 方向 B（分享用户级每日创建上限）新增/改动文件 SHA-256 校验清单
+#
+# 分支：feature/phase9-1-quota-bypass-fix（承接 Phase 9.2）
+# 生成工具：Get-FileHash -Algorithm SHA256 (PowerShell)
+# 校验要求：须在**全新检出**上逐项复算，哈希必须匹配。
+#
+# 【与既有清单的关系】
+# 本清单**不覆盖** SHA256SUMS.txt（Phase 9）、SHA256SUMS_PHASE9_1.txt（Phase 9.1）、
+# SHA256SUMS_PHASE9_2.txt（Phase 9.2）。三份旧清单在其对应提交上仍 100% 可复算。
+# 本清单只描述 Phase 10-B 新增与本轮改动；PHASE10_IMPLEMENTATION_PLAN.md 未改动。
+#
+# 【.audit/ 下的脚本】
+# .audit/ 目录按设计不入库，因此它们在全新检出上会 MISSING —— 属预期，
+# 只能在工作区复算。
+
+# ---- 数据结构与迁移（0017） ----
+f44295739edf1f6790c6bce02f860e1c645d53f9780721d89ca1f9ea027027d1  drizzle/schema.ts
+ed2b44232d176003b4dc5e584b01bfd57cca5f2c24e0159435ed7133e02afe4a  drizzle/migrations/0017_robust_anthem.sql
+f161d6451960bbd7975fc97aaa5c27dab4ab7803a21ca4c5e89654218666243d  drizzle/migrations/meta/0017_snapshot.json
+6e533fc2b99a26ef9b37c977e4b6605ea8f0125f078383b974f893f663987499  drizzle/migrations/meta/_journal.json
+
+# ---- 业务逻辑与路由 ----
+66457c9dd6f71ce0e3422017e4271cbd2fc4290d881c4fa5f604200bac5a9837  lib/share-limits.ts
+6b518e4de8e6a8eac2a61b941dc9cbb92117b552bad2498bcdd3e32e4b3c0fd1  lib/audit.ts
+dc089b04cb5f0acddcad308021b036dddac121fdbc5e82a94f7a2269769cba22  app/api/shares/route.ts
+
+# ---- 管理面（API + 审计 + 列表 + 界面） ----
+647210006d8048d3408c5f0c531c179699202da8f8cf8b848f5c67388d08fa89  app/api/admin/users/[id]/route.ts
+57da87b20de9d66a98f161ef4ca9ac034346c02c811343adccd05c5f6996657f  app/api/admin/users/route.ts
+10185f13ca2a1a55f4f5a4cb2c8dc4d90cd21ce5c7901da69f160bbd5652ea46  app/admin/users/page.tsx
+
+# ---- 新增测试（C-1 ~ C-11） ----
+89c83c6cd603891a736d065081402422b241f4ae6ccce068ba1cdaadbe96e892  test/phase10-share-create-limit.test.ts
+
+# ---- 交付文档 ----
+3ea0a9d12f3a0edef84afc958937042157ed258fc10edb0769ceead3e1f00711  research/phase9-operations-governance/PHASE10_B_SHARE_LIMIT.md
+
+# ---- 行尾锁定（保证上述哈希在任何平台检出都可复算） ----
+a5b8e7a0047b65e3f60c8a4c16889c9908b82165ac4e5f7feaa79281a884a7ca  .gitattributes
+
+# ---- 验证脚本（.audit 不入库，全新检出上为 MISSING，只能在工作区复算） ----
+b450d0b650efefbe94d7bbe97e30dab9a3deb5762b1b0618849d1188bf8bc644  .audit/phase4/p10b-redgreen.ps1
+aa012f980f2b4e4c441b3964d8e4a646b60cac9d9ab4942db545dbfae5fa14ce  .audit/phase4/gen-migration-wsl.sh
+0263042aac6547149ff4a6b2bafae9dce8abf56df26b656956212e66f2a752a8  .audit/phase4/wsl-linux-run.sh

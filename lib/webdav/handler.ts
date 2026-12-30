@@ -12,6 +12,14 @@ import {
   resolveLastModified,
 } from "@/lib/download-response";
 import { getStorageForNode, pickStorageForWrite, storageNodeErrorPayload } from "@/lib/storage-nodes";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  expectedDownloadBytes,
+  releaseDownloadQuota,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
 import { collectSubtree } from "@/lib/file-tree";
 import { authenticateDav, unauthorized, type DavUser } from "./auth";
 import {
@@ -221,10 +229,25 @@ async function onGet(
   // 避免上游返回 multipart/byteranges 或直接报错（→ 502）。
   // 与三处下载入口保持同一口径。
   const range = parseRangeHeader(req.headers.get("range"));
+
+  // ---- 配额预扣：WebDAV 的下载流量同样记在账号上 ----
+  // HEAD 不取 body，**不消耗**额度；只有 GET 才预扣。
+  const isHead = req.method === "HEAD";
+  const chargedBytes = isHead ? 0 : expectedDownloadBytes(range, node.size);
+  const reserve = await reserveDownloadQuota(db, user.id, user.email, chargedBytes);
+  if (!reserve.ok) {
+    return text(
+      DOWNLOAD_QUOTA_STATUS,
+      DOWNLOAD_QUOTA_ERROR,
+      { "Retry-After": String(secondsUntilUtcMidnight()) },
+    );
+  }
+
   const upstream = await storage.getObject(node.r2Key, range);
 
   if (!upstream.ok && upstream.status !== 206 && upstream.status !== 416) {
     await upstream.body?.cancel().catch(() => {});
+    await releaseDownloadQuota(db, user.id, chargedBytes, reserve.day);
     return text(502, "Bad Gateway");
   }
 
@@ -233,12 +256,14 @@ async function onGet(
   const precondition = checkIfRange(req, upstream);
   if (precondition) {
     await upstream.body?.cancel().catch(() => {});
+    await releaseDownloadQuota(db, user.id, chargedBytes, reserve.day);
     return precondition;
   }
 
   // 上游自己回了 416（越界）：补上权威的总长度。
   if (upstream.status === 416) {
     await upstream.body?.cancel().catch(() => {});
+    await releaseDownloadQuota(db, user.id, chargedBytes, reserve.day);
     return rangeNotSatisfiable(node.size, upstream);
   }
 

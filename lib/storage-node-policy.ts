@@ -24,7 +24,15 @@ export type StorageNodeErrorCode =
   /** 存在节点但没有任何启用节点，且本次操作需要新写入 */
   | "no_active_node"
   /** 既没有可用节点，环境变量兜底配置也不完整 */
-  | "storage_not_configured";
+  | "storage_not_configured"
+  /** 设置了默认节点，但该节点当前不可用（停用或配置不完整） */
+  | "default_node_unavailable"
+  /** 试图停用当前默认节点（必须先切换或取消默认） */
+  | "default_node_disable_blocked"
+  /** 试图删除当前默认节点（必须先切换或取消默认） */
+  | "default_node_delete_blocked"
+  /** 试图把一个不可用的节点设为默认（停用或配置不完整） */
+  | "default_node_invalid";
 
 /** 多节点路由错误：调用方应据此返回明确的 HTTP 错误，而不是 404/500。 */
 export class StorageNodeError extends Error {
@@ -56,6 +64,8 @@ export type NodeLike = {
   secretKey: string;
   bucketName: string;
   isActive: boolean;
+  /** 是否为默认节点（新建文件优先落到它）。缺省视为 false。 */
+  isDefault?: boolean;
 };
 
 /** 环境变量兜底桶是否可用（历史文件 / 未配置任何节点的部署）。 */
@@ -167,7 +177,39 @@ export function resolveForWrite(
     return { kind: "node", node: existing };
   }
 
-  // 新建文件：只在启用节点里挑
+  // 新建文件：默认节点优先（显式配置 > 随机分流）
+  const defaults = nodes.filter((n) => n.isDefault);
+  if (defaults.length > 1) {
+    // 数据库层有部分唯一索引兜底（storage_nodes_single_default）；
+    // 应用层仍显式报错，绝不「猜一个」继续写。
+    throw new StorageNodeError(
+      "default_node_unavailable",
+      "存在多个默认节点（数据不一致），请立即修正 storage_nodes.is_default",
+      defaults.map((n) => n.id).join(","),
+    );
+  }
+  if (defaults.length === 1) {
+    const d = defaults[0];
+    if (!d.isActive) {
+      throw new StorageNodeError(
+        "default_node_unavailable",
+        `默认节点「${d.name}」已停用，请先切换或取消默认节点`,
+        d.id,
+        d.name,
+      );
+    }
+    if (!hasCompleteConfig(d)) {
+      throw new StorageNodeError(
+        "default_node_unavailable",
+        `默认节点「${d.name}」配置不完整（endpoint / access key / secret key / bucket）`,
+        d.id,
+        d.name,
+      );
+    }
+    return { kind: "node", node: d };
+  }
+
+  // 没有默认节点：沿用既有行为 —— 在启用节点中分流
   const active = nodes.filter((n) => n.isActive);
   if (active.length === 0) {
     // 完全没有配置过节点：单节点部署的老形态，允许回退环境变量兜底桶
@@ -213,6 +255,81 @@ export function hasLegacyConfig(legacy: LegacyStorageConfig): boolean {
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * 默认节点管理规则（纯函数，供 API 层与单元测试共用）
+ * ------------------------------------------------------------------ */
+
+/**
+ * 把某个节点设为默认是否合法。
+ *
+ * 规则：**停用节点不能成为默认节点**，**配置不完整的节点也不能**——
+ * 否则新写入会落到一个不可用或半配置的桶上。
+ */
+export function assertCanSetDefault(node: NodeLike): void {
+  if (!node.isActive) {
+    throw new StorageNodeError(
+      "default_node_invalid",
+      `节点「${node.name}」处于停用状态，不能设为默认节点（请先启用）`,
+      node.id,
+      node.name,
+    );
+  }
+  if (!hasCompleteConfig(node)) {
+    throw new StorageNodeError(
+      "default_node_invalid",
+      `节点「${node.name}」配置不完整（endpoint / access key / secret key / bucket），不能设为默认节点`,
+      node.id,
+      node.name,
+    );
+  }
+}
+
+/** 停用当前默认节点是否合法：默认节点必须先切换或取消默认。 */
+export function assertCanDisableNode(node: NodeLike): void {
+  if (node.isDefault) {
+    throw new StorageNodeError(
+      "default_node_disable_blocked",
+      `节点「${node.name}」是默认节点，请先把它切换给别的节点或取消默认，再停用`,
+      node.id,
+      node.name,
+    );
+  }
+}
+
+/** 删除当前默认节点是否合法：默认节点必须先切换或取消默认。 */
+export function assertCanDeleteNode(node: NodeLike): void {
+  if (node.isDefault) {
+    throw new StorageNodeError(
+      "default_node_delete_blocked",
+      `节点「${node.name}」是默认节点，请先把它切换给别的节点或取消默认，再删除`,
+      node.id,
+      node.name,
+    );
+  }
+}
+
+/**
+ * 「把 targetId 设为默认」的原子写入计划。
+ *
+ * 返回需要先把 is_default 置 0 的节点 id 列表（不含 target 自身）。
+ * 调用方应把这批 UPDATE 与「置 1」放在**同一个 D1 batch**里执行，
+ * 配合数据库的部分唯一索引，保证并发切换后仍然**至多一个**默认节点。
+ */
+export function defaultSwitchPlan(
+  nodes: NodeLike[],
+  targetId: string,
+): { clearIds: string[]; targetId: string } {
+  return {
+    clearIds: nodes.filter((n) => n.isDefault && n.id !== targetId).map((n) => n.id),
+    targetId,
+  };
+}
+
+/** 当前默认节点（至多一个）。 */
+export function currentDefaultNode(nodes: NodeLike[]): NodeLike | null {
+  return nodes.find((n) => n.isDefault) ?? null;
+}
+
 /** StorageNodeError → HTTP 状态码与机器可读错误码。 */
 export function storageErrorStatus(code: StorageNodeErrorCode): {
   status: number;
@@ -229,6 +346,14 @@ export function storageErrorStatus(code: StorageNodeErrorCode): {
       return { status: 503, error: "storage_no_active_node" };
     case "storage_not_configured":
       return { status: 503, error: "storage_not_configured" };
+    case "default_node_unavailable":
+      return { status: 503, error: "storage_default_node_unavailable" };
+    case "default_node_disable_blocked":
+      return { status: 409, error: "storage_default_node_disable_blocked" };
+    case "default_node_delete_blocked":
+      return { status: 409, error: "storage_default_node_delete_blocked" };
+    case "default_node_invalid":
+      return { status: 400, error: "storage_default_node_invalid" };
     default:
       return { status: 500, error: "storage_error" };
   }

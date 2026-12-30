@@ -1,0 +1,6 @@
+# 本交付目录的行尾钉死为 LF，保证 SHA-256 清单在任何平台检出后都能复算。
+# 背景：仓库根目录的 core.autocrlf=true 会把工作区的 LF 归一化成 CRLF，
+# 导致 sha256sum -c / Get-FileHash 与清单不一致（blob 是 LF，工作区是 CRLF）。
+*.md text eol=lf
+*.txt text eol=lf
+.gitattributes text eol=lf

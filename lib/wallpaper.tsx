@@ -9,8 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSession } from "next-auth/react";
-import { isMainAdmin } from "@/lib/roles";
-import { parsePermissions } from "@/lib/permissions";
+import { hasPermission } from "@/lib/permissions";
 
 export type WallpaperMode =
   | "none"
@@ -229,10 +228,11 @@ export function WallpaperProvider({ children }: { children: ReactNode }) {
     if (sessionStatus !== "authenticated") return;
     const email = session?.user?.email;
     const role = session?.user?.role;
-    const perms = parsePermissions(session?.user?.permissions);
-    const canCustom =
-      isMainAdmin(email) ||
-      (role === "admin" && (perms.length === 0 || perms.includes("use_custom_wallpaper")));
+    // 与服务端鉴权同一套判定（hasPermission），避免客户端 fail-open 与后端相反
+    const canCustom = hasPermission(
+      { email, role, permissions: session?.user?.permissions },
+      "use_custom_wallpaper",
+    );
     if (!canCustom && mode === "custom") {
       localStorage.removeItem(CUSTOM_KEY);
       setCustomUrlState(null);

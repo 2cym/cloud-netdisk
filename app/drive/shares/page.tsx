@@ -18,6 +18,10 @@ type ShareRecord = {
   fileId: string;
   fileName: string;
   fileSize: number;
+  /** 分享状态：active / expired / limit_reached */
+  status: "active" | "expired" | "limit_reached";
+  /** 下载次数上限；null = 不限 */
+  maxDownloads: number | null;
   downloadCount: number;
 };
 
@@ -113,7 +117,13 @@ export default function SharesPage() {
                         </button>
                         <span className="hidden sm:inline text-[11px] text-ink-400 shrink-0">
                           下载 {s.downloadCount}
+                          {s.maxDownloads !== null && ` / ${s.maxDownloads}`}
                         </span>
+                        {s.status !== "active" && (
+                          <span className="text-[11px] text-red-500 shrink-0">
+                            {s.status === "expired" ? "已过期" : "已达下载上限"}
+                          </span>
+                        )}
                       </div>
                       <span className="text-[12px] text-ink-400">
                         {formatBytes(s.fileSize)}

@@ -1,0 +1,9 @@
+# 第四阶段复审交付物：固定为 LF 行尾，确保 SHA256SUMS.txt 可跨机器复算。
+#
+# 背景：本仓库 core.autocrlf = true 且无根级 .gitattributes，
+# Windows 上重新检出时 .md / .txt 会被转成 CRLF，
+# 导致 SHA256SUMS.txt 记录的哈希与工作树不一致（仓库内存储的 blob 本身是 LF，哈希是对的）。
+# 这里把交付目录内的文本文件锁定为 LF，保证「按清单逐项校验」在任何机器上都成立。
+*.md text eol=lf
+*.txt text eol=lf
+.gitattributes text eol=lf

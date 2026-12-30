@@ -9,6 +9,12 @@ import { createAuth } from "@/lib/auth";
 import { getStorageForNode } from "@/lib/storage-nodes";
 import { storageErrorResponse } from "@/lib/storage-error";
 import { classifyUpstreamFailure } from "@/lib/upstream-error";
+import {
+  DOWNLOAD_QUOTA_ERROR,
+  DOWNLOAD_QUOTA_STATUS,
+  reserveDownloadQuota,
+  secondsUntilUtcMidnight,
+} from "@/lib/download-quota";
 import type { Storage } from "@/lib/storage";
 import { Zip, ZipPassThrough } from "fflate";
 
@@ -26,6 +32,7 @@ type Entry = {
   path: string; // 相对根目录的路径，含文件名
   key: string; // B2 对象键
   nodeId: string | null;
+  size: number; // 文件字节数（配额预扣用）
 };
 
 /** 广度优先收集目录下所有文件（跳过回收站中的节点），并构造相对路径 */
@@ -56,7 +63,12 @@ async function collectEntries(
       if (c.isFolder) {
         queue.push({ id: c.id, path: p });
       } else if (c.r2Key) {
-        out.push({ path: p, key: c.r2Key, nodeId: c.nodeId ?? null });
+        out.push({
+          path: p,
+          key: c.r2Key,
+          nodeId: c.nodeId ?? null,
+          size: Number(c.size ?? 0),
+        });
       }
     }
   }
@@ -120,6 +132,33 @@ export async function GET(
 
   const entries = await collectEntries(db, userId, root.id);
   const rootName = root.name;
+
+  // ---- 配额预扣：整包一次预扣 ----
+  // ZIP 是 STORE 模式（不压缩），实际吐出的字节约等于文件总大小。
+  // 预扣必须在**开始流式打包之前**：超限时不能先从 B2 拉一半数据再拒绝。
+  // 说明：打包中途失败（客户端断开 / 上游异常）时**不归还**额度——
+  //       客户端确实已经收到了一部分数据，B2 侧也已消耗对应字节；
+  //       只有「一个字节都没传出去」的失败才归还（见各单文件出口）。
+  const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
+  const reserve = await reserveDownloadQuota(
+    db,
+    userId,
+    session.user.email,
+    totalBytes,
+  );
+  if (!reserve.ok) {
+    return NextResponse.json(
+      {
+        error: DOWNLOAD_QUOTA_ERROR,
+        used: reserve.used,
+        quota: reserve.quota,
+      },
+      {
+        status: DOWNLOAD_QUOTA_STATUS,
+        headers: { "Retry-After": String(secondsUntilUtcMidnight()) },
+      },
+    );
+  }
 
   // 预解析每个节点对应的存储客户端。
   // 文件夹里的文件可能分散在多个节点上，任一节点缺失/损坏就整体失败，

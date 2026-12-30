@@ -6,7 +6,8 @@ import { isMainAdmin } from "@/lib/roles";
 import {
   PERMISSIONS,
   parsePermissions,
-  serializePermissions,
+  parsePermissionState,
+  serializePermissionAssignment,
   type Permission,
 } from "@/lib/permissions";
 import { AUDIT_ACTIONS, writeAuditLog } from "@/lib/audit";
@@ -41,6 +42,8 @@ export async function GET(
 
   return NextResponse.json({
     permissions: parsePermissions(target.permissions),
+    // 四态之一，供前端区分「从未配置」与「显式无权限」
+    permissionsState: parsePermissionState(target.permissions).kind,
     isMainAdmin: isMainAdmin(target.email),
   });
 }
@@ -81,10 +84,14 @@ export async function POST(
   }
 
   const before = parsePermissions(target.permissions);
+  const beforeState = parsePermissionState(target.permissions).kind;
 
+  // 空集合写哨兵而不是 '[]'：'[]' 的含义是「从未配置」（等同全部权限），
+  // 若继续用它表示「无权限」，清空权限就会静默变成授予全部权限。
+  // 修复记录：第四阶段安全审计 S-2。
   await db
     .update(users)
-    .set({ permissions: serializePermissions(next) })
+    .set({ permissions: serializePermissionAssignment(next) })
     .where(eq(users.id, params.id))
     .run();
 
@@ -93,8 +100,18 @@ export async function POST(
     { id: actorId, email: actorEmail },
     AUDIT_ACTIONS.userPermissionsUpdate,
     params.id,
-    { targetEmail: target.email, before, after: next },
+    {
+      targetEmail: target.email,
+      before,
+      after: next,
+      beforeState,
+      afterState: next.length === 0 ? "explicit-none" : "granted",
+    },
   );
 
-  return NextResponse.json({ ok: true, permissions: next });
+  return NextResponse.json({
+    ok: true,
+    permissions: next,
+    permissionsState: next.length === 0 ? "explicit-none" : "granted",
+  });
 }

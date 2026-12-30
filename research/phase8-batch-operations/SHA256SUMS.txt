@@ -1,0 +1,38 @@
+# 批量操作（批量移动 / 批量删除）功能 · 交付物 SHA256 校验清单
+# 生成时间: 2026-12-26 17:43:10 +08:00
+# 格式: <sha256>  <相对仓库根目录的路径>
+# 校验命令: 在 F:\cloud 下执行  sha256sum -c research/phase8-batch-operations/SHA256SUMS.txt
+#          或 PowerShell:  Get-FileHash <path> -Algorithm SHA256
+# 行尾说明: 交付目录内附 .gitattributes（*.md / *.txt 固定 LF），
+#          仓库根 .gitattributes 把本清单覆盖的源码也固定为 LF；
+#          因此在 Windows / Linux 上重新检出后哈希都一致，无需关闭 core.autocrlf。
+
+# ---------- 交付报告 (2 份; SHA256SUMS.txt 自身无法包含自己的哈希) ----------
+bd33d678c49d7f1d0a123e234e226189fa40ca035cd61ac0c8177a79e8a59ae6  research/phase8-batch-operations/BATCH_OPERATIONS_FEATURE_REPORT.md
+ad3800e57f94e2489ee07182a8794f5c2c34aaec54c7a0c71fa8f370262f4bd1  research/phase8-batch-operations/README.md
+
+# ---------- 交付目录支持文件 ----------
+0870fc52e3e8eb521f53b2f84a7faad08b5d0fa42b880526a507732c79175f6a  research/phase8-batch-operations/.gitattributes
+
+# ---------- 仓库根 .gitattributes（行尾锁定，决定上面各文件在全新检出下的字节）----------
+42233da5d40217b89a70624b53b56e7c9692bbf8413bf6af899cf35fcf5e76d5  .gitattributes
+
+# ---------- 本轮原始证据 (.audit/phase4/, 已被 .gitignore 排除, 仅存于本机) ----------
+29857a2723246588e0c014bf0aa2b13eb040f3fce1a816dfc1e4dbde545ffa1d  .audit/phase4/batch-red-green-verification.log
+be6dd4b9dcde63dca6fdfd230824898f8c3ef9b03de666c11aa075c67f1a0640  .audit/phase4/run-batch-red-green.ps1
+e55d4ac5230012205ef962e16e0cb888a873c1d22b823c87288418f415f51ab8  .audit/phase4/batch-sql-probe.ts
+b7d8ef596331530dd730a8bde010e52c7996ec445f545a677dfaa29086db6dc4  .audit/phase4/batch-batch-probe.ts
+dc095abbc93c60bd611521c5d0e4c8444d9c5e24126067aa0ecdb50642127d0a  .audit/phase4/recheck-windows-regression.log
+bcf5218d56b4d59845dc2d695f2b9087f912966f4a13916c96287a6850684110  .audit/phase4/recheck-linux-integration.log
+7cc1843fb38a31ae1ed6f5f1bcffec21722342ec2e05253e565342ae2e486d52  .audit/phase4/snapshot-chain-verify.txt
+
+# ---------- 本轮新增/改动的源文件（相对仓库根）----------
+41503e354c68a6606fdfe385ca8cf979549b9ee3433de7995194395048064de8  lib/file-batch.ts
+2164cb96f5c223474da2c34d979dfe7d7092fd4249156a0779680b9ccf6ab625  app/api/files/batch/route.ts
+0dae4afe6f8b8ffd032628891850ff4d26f6688edb5eabb78caa73ed2641879a  components/BatchToolbar.tsx
+dd6e295d8511e2693433317bcb23df80d981fb08a8883b90c58c98ef000b36bf  lib/file-move.ts
+d060dc564db02b3288f9ea30f7a329eb8a002f29e9527c9570e1e2522dee3df6  lib/audit.ts
+89902383d93c62b4f1beed53e662159a16e6aab0e530a4d262d4823724605c34  components/MoveDialog.tsx
+3b7e8cae8d4924e704472a98b0b55c4dd5ee741311f8cdd0ac42b86418e119eb  components/FileCard.tsx
+8733498aa0bbffc07007b249cc800be75509705c00000d0dcdc8eae2dac3b1ab  app/drive/page.tsx
+8b52a5e055d20771619b75e316c5c1ccaa52812a55f47285c3d6e8d386e8bae5  test/file-batch.test.ts

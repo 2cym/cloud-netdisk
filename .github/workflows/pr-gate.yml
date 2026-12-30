@@ -1,0 +1,74 @@
+name: PR Gate
+
+# 功能分支与 main 的推送 / PR 门禁。
+#
+# ## 为什么需要这个 workflow
+#
+# 此前本仓库只有 deploy.yml，而它**只在 push 到 main 时触发**。
+# 后果是：**任何功能分支的 PR 都没有任何自动门禁**——
+# 类型检查不跑、测试不跑、构建不跑，全靠人工在本地跑。
+# 于是「测试通过了」这件事没有任何第三方见证：
+# 提交里可以带着红灯的测试合进 main，只要合并者没自己跑一遍。
+#
+# 本 workflow 把「typecheck + test + build」三道门禁挂到**所有分支**上，
+# 使任何一个 PR 都能得到与 main 同等强度的自动验证。
+#
+# ## 与 deploy.yml 的分工
+#
+# - 本 workflow：**只做验证，不部署、不推送任何产物**。触发源是
+#   pull_request 与所有分支的 push，因此功能分支也受门禁约束。
+# - deploy.yml：**只在 main 上真正构建并部署**。
+#
+# 两者都用 Node 22 与 `npm ci --legacy-peer-deps`，依赖树完全一致。
+
+on:
+  pull_request:
+  push:
+    branches:
+      - "**"
+    # 跳过 tag 推送
+    tags-ignore:
+      - "**"
+
+# 同一分支的新推送取消上一次未完成的运行，避免排队堆积
+concurrency:
+  group: pr-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 22：测试栈依赖 node:sqlite（Node 22.5+ 才内置），
+      # Node 20 无法加载，npm run test 会直接失败。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Dependencies
+        # 用 npm ci（按 package-lock.json 精确还原依赖树），而不是 npm install。
+        # --legacy-peer-deps 是必需的：next@14.2.22 与 @opennextjs/cloudflare@1.20.15
+        # 的 peer 声明天然冲突（后者要求 next >=15.5.28），本项目保留 Next 14
+        # 并靠 --dangerouslyUseUnsupportedNextVersion 放行。
+        run: npm ci --legacy-peer-deps
+
+      # 门禁 1/3：类型检查（主项目 + 测试项目）
+      - name: Typecheck
+        run: npm run typecheck
+
+      # 门禁 2/3：全量测试
+      - name: Test
+        run: npm run test
+
+      # 门禁 3/3：生产构建
+      # 只跑 next build，不跑 opennextjs-cloudflare build：
+      # 后者会打包并需要 wrangler 凭据，属于部署链路，不属于「验证」范畴。
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
